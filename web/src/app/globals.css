@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   手账随语录换行和视口高度重排，短屏优先压缩纸页留白；底栏选中镜片不叠加 backdrop-filter；--lb-header-clearance / --lb-nav-clearance 统一顶部栏与底边栏避让。 */
+   每张书页只展示一件小事，随语录和视口高度调整留白与首屏月历；底栏选中镜片不叠加 backdrop-filter，顶栏与底栏统一避让。 */
 
 @tailwind base;
 @tailwind components;
@@ -1675,11 +1675,6 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 1.25rem), transparent);
 }
 
-.journal-measure {
-  visibility: hidden;
-  pointer-events: none;
-}
-
 .journal-blank-note {
   display: grid;
   height: 100%;
@@ -1711,7 +1706,7 @@
 .journal-leaf-left .book-calendar { padding: 1rem 1rem 1.1rem; }
 .journal-leaf-left .book-calendar-day { height: 2.35rem; border-radius: 12px; font-size: 0.875rem; }
 
-/* 单页和隐藏测量副本共用同一容器，六行月份也要给日期、导出和页码留足空间。 */
+/* 六行月份也要给日期、导出和页码留足空间。 */
 @container book-stage (max-height: 38rem) {
   .journal-leaf .journal-leaf-body { padding-block: 0.875rem 0.625rem; }
   .journal-leaf .book-calendar { margin-top: 0.625rem; padding-block: 0.5rem; }

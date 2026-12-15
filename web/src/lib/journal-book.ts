@@ -1,5 +1,5 @@
 // 首页手账本的纯函数：按北京时间把事件收成「每月一本」（当月即使空着也有，按时间从旧到新排），月内按天分组且最新的一天在最上；
-// packSheets 按实测高度分页，月历可独占首页；spread* 映射对开，swipeDirection 判定横向翻页；
+// 每件小事独占一张纸，首个对开左页是月历；按输入方向和滚轮惯性判断翻页。
 // 另外提供周一开头的月历格、选月网格的可选范围、相邻页查找和整月起止日期（给 /journal 导出用）。
 
 import { shanghaiDateKey, shanghaiMonthKey } from "./dates";
@@ -111,59 +111,43 @@ export function buildBookMonths(events: EventSummary[], currentMonth: string = s
     });
 }
 
-export interface SheetDay extends BookDay {
-  /** 这一天在前一页已经开头，这页是接着写的。 */
+export interface BookSheet {
+  day: BookDay;
+  event: EventSummary;
   continued: boolean;
 }
 
-export interface BookSheet {
-  days: SheetDay[];
+/** 纸页与视口大小无关。同一天的记录也各占一页，日期跳转取当天第一张。 */
+export function entrySheets(days: BookDay[]): BookSheet[] {
+  return days.flatMap((day) => day.events.map((event, index) => ({ day, event, continued: index > 0 })));
 }
 
-export interface SheetMetrics {
-  stamp: number;
-  stampGap: number;
-  entryGap: number;
-  dayGap: number;
+/** 将鼠标滚轮与触控板的像素、行和页单位统一为有方向的翻页距离。 */
+export function wheelDistance(x: number, y: number, mode: number, allowVertical: boolean): number {
+  const horizontal = Math.abs(x) > Math.abs(y) * 1.5;
+  const vertical = allowVertical && Math.abs(y) > Math.abs(x) * 1.5;
+  const delta = horizontal ? x : vertical ? y : 0;
+  return delta * (mode === 1 ? 16 : mode === 2 ? 100 : 1);
 }
 
-/**
- * 把一个月按天分组的小事装进固定高度的纸页：逐条累加“日期戳 + 卡片 + 间距”的实测高度，放不下就翻到新的一页，
- * 跨页的那一天在新页重新盖日期戳并标记 continued。单条比整页还高时独占一页。至少返回一页（空月份也有一页）。
- */
-export function packSheets(
-  days: BookDay[],
-  heightOf: (eventId: number) => number,
-  capacityOf: (sheetIndex: number) => number,
-  metrics: SheetMetrics,
-): BookSheet[] {
-  const sheets: BookSheet[] = [{ days: [] }];
-  let used = 0;
-  for (const day of days) {
-    let placedBefore = false;
-    for (const event of day.events) {
-      const height = heightOf(event.id);
-      for (;;) {
-        const sheet = sheets[sheets.length - 1];
-        const last = sheet.days[sheet.days.length - 1];
-        const sameDay = last?.dateKey === day.dateKey;
-        const need = sameDay ? metrics.entryGap + height : (sheet.days.length ? metrics.dayGap : 0) + metrics.stamp + metrics.stampGap + height;
-        const capacity = capacityOf(sheets.length - 1);
-        // 月历已占用首页时，连第一笔也必须完整放下。只有整张空白纸才允许超高单条独占。
-        const calendarPage = sheets.length === 1 && capacity < capacityOf(1);
-        if (used + need <= capacity || (!sheet.days.length && !calendarPage)) {
-          if (sameDay) last.events.push(event);
-          else sheet.days.push({ ...day, events: [event], continued: placedBefore });
-          used += need;
-          placedBefore = true;
-          break;
-        }
-        sheets.push({ days: [] });
-        used = 0;
-      }
+/** 一次连续滚动只翻一次，惯性尾段延续锁定，停下来再滚才开始下一次。 */
+export function createWheelTurn() {
+  let lastAt = -Infinity;
+  let total = 0;
+  let turned = false;
+  return (distance: number, now: number): 1 | -1 | null => {
+    if (now - lastAt > 160) {
+      total = 0;
+      turned = false;
     }
-  }
-  return sheets;
+    lastAt = now;
+    if (turned) return null;
+    if (total * distance < 0) total = 0;
+    total += distance;
+    if (Math.abs(total) < 40) return null;
+    turned = true;
+    return total > 0 ? 1 : -1;
+  };
 }
 
 /** 抬手时重新判定方向，短距离的竖滑抖动和反向甩尾都不触发翻页。 */

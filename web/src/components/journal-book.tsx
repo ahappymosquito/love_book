@@ -1,22 +1,20 @@
 "use client";
 
-// 首页唯一的手账本：每个月是一本小册，默认翻到本月（同一会话内记住上次翻到的月份，也可用 ?month=YYYY-MM 打开）。
-// 书页填满视口剩余空间；量出月历、日期和卡片高度再分页，放不下完整首条时月历独占首页。
-// 左右滑动 / 触控板横扫 / ← → 键 / 底部按钮逐页翻，翻到月末继续翻进下一个月（往回翻落在上个月最后一页）；工具条的箭头和月份网格按月跳。
-// 手机是单页（第一页带月份标题和月历），书页绕左侧装订线翻起；lg 以上是左右对开（第一个对开左页是月历、见面票根、照片和导出入口），翻页时右页先翻过书脊、再落成左页。
-// 翻页只动 transform / opacity，跟手拖动只做轻微掀起，减弱动效时改为淡入淡出；纸张是实体内容层，不用 backdrop-filter。
-// 触屏首次显示“左右滑翻页”提示，只有真正滑动翻过一页才记住不再提示（按钮和键盘翻页不算）。
+// 首页手账：一页一件小事，记住上次月份，支持 ?month=YYYY-MM。触屏横滑、桌面滚轮、方向键和按钮按页翻阅。
+// 手机首条与月历共页，空间不足则用日期旁的月历按钮。桌面首个对开为月历和第一件小事，之后两页都展示小事。
+// 纸页绕书脊翻动，减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode, Ref, WheelEvent as ReactWheelEvent } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
 import type { PanInfo, Variants } from "framer-motion";
 import { BookOpen, CalendarDays, CalendarHeart, ChevronDown, ChevronLeft, ChevronRight, Plus, Undo2 } from "lucide-react";
 import { MonthPickerGrid } from "@/components/month-picker";
 import { PolaroidFrame } from "@/components/scrapbook-decor";
 import { TimelineEntry } from "@/components/timeline-entry";
-import { EventImagePreview, MeasuringContext } from "@/components/event-image-preview";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { EventImagePreview } from "@/components/event-image-preview";
 import { cn } from "@/lib/cn";
 import { shanghaiDateKey, shanghaiMonthKey } from "@/lib/dates";
 import { cardTilt, paperPatternFor } from "@/lib/gift-scrapbook";
@@ -25,13 +23,15 @@ import {
   monthCalendar,
   monthDateRange,
   neighborIndex,
-  packSheets,
+  createWheelTurn,
+  entrySheets,
+  wheelDistance,
   sheetPage,
   spreadCount,
   spreadSheets,
   swipeDirection,
 } from "@/lib/journal-book";
-import type { BookMonth, BookSheet, SheetDay } from "@/lib/journal-book";
+import type { BookMonth, BookSheet } from "@/lib/journal-book";
 import { MOTION_EASE, MOTION_TRANSITIONS } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { EventSummary, MeetingSessionOut } from "@/lib/types";
@@ -45,8 +45,6 @@ const FLIP_LIFT: [number, number, number, number] = [0.45, 0.05, 0.75, 0.35];
 const FLIP_LAND: [number, number, number, number] = [0.2, 0.65, 0.3, 1];
 const FLIP_COOLDOWN_MS = 240;
 const WEEKDAY_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
-const ESTIMATED_ENTRY = 150;
-const ESTIMATED_CAPACITY = 520;
 
 type Direction = 1 | -1;
 type LeafSide = "single" | "left" | "right";
@@ -73,11 +71,11 @@ export interface JournalBookState {
   counts: ReadonlyMap<string, number>;
   hasPrev: boolean;
   hasNext: boolean;
-  /** 当月第几页；-1 表示最后一页（从下个月往回翻时落在这里）。 */
+  /** 当月小事的下标，切换单页与对开时保留当前小事；-1 表示最后一页（从下个月往回翻时落在这里）。 */
   page: number;
   goTo: (monthKey: string) => void;
   flip: (direction: Direction) => boolean;
-  turnPage: (direction: Direction, current: number, count: number) => boolean;
+  turnPage: (direction: Direction, current: number, count: number, spread: boolean) => boolean;
   showPage: (page: number, current: number) => void;
 }
 
@@ -135,12 +133,12 @@ export function useJournalBook(events: EventSummary[] | null): JournalBookState 
   const flip = useCallback((nextDirection: Direction) => flipMonth(nextDirection, "first"), [flipMonth]);
 
   const turnPage = useCallback(
-    (nextDirection: Direction, current: number, count: number) => {
+    (nextDirection: Direction, current: number, count: number, spread: boolean) => {
       const target = current + nextDirection;
       if (target >= 0 && target < count) {
         if (coolingDown()) return false;
         setDirection(nextDirection);
-        setPage(target);
+        setPage(spread ? spreadSheets(target).left ?? 0 : target);
         return true;
       }
       return flipMonth(nextDirection, nextDirection < 0 ? "last" : "first");
@@ -419,21 +417,6 @@ function useSwipeHint(): [boolean, () => void] {
   return [coarse && !seen, dismiss];
 }
 
-interface SheetMeasure {
-  capacity: number;
-  rem: number;
-  head: number;
-  stamp: number;
-  heights: ReadonlyMap<number, number>;
-}
-
-function sameMeasure(left: SheetMeasure | null, right: SheetMeasure): boolean {
-  if (!left || left.capacity !== right.capacity || left.rem !== right.rem || left.head !== right.head || left.stamp !== right.stamp) return false;
-  if (left.heights.size !== right.heights.size) return false;
-  for (const [id, height] of right.heights) if (left.heights.get(id) !== height) return false;
-  return true;
-}
-
 export function JournalBook({
   book,
   meetingSessions,
@@ -449,73 +432,38 @@ export function JournalBook({
   const spread = useMediaQuery("(min-width: 1024px)");
   const { month, direction, index, months } = book;
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const measureRef = useRef<HTMLDivElement | null>(null);
+  const finePointer = useMediaQuery("(any-pointer: fine)");
   const tilt = useMotionValue(0);
   const shift = useMotionValue(0);
   const panRef = useRef<{ width: number } | null>(null);
   const suppressClickRef = useRef(false);
-  const wheelRef = useRef({ total: 0, lockedUntil: 0, resetTimer: 0 });
+  const wheelTurn = useMemo(createWheelTurn, []);
   const [showHint, dismissHint] = useSwipeHint();
-  const [measure, setMeasure] = useState<SheetMeasure | null>(null);
   const [flashKey, setFlashKey] = useState<{ dateKey: string; at: number } | null>(null);
   const today = shanghaiDateKey();
   const pattern = paperPatternFor(month.key);
 
-  // 相邻月份也一起量，翻进去时页数已经是准的（往回翻要直接落在最后一页）。
-  const measureEvents = useMemo(
-    () => [months[index - 1], month, months[index + 1]].filter(Boolean).flatMap((item) => item.days.flatMap((day) => day.events)),
-    [index, month, months],
-  );
-
-  const remeasure = useCallback(() => {
-    const root = measureRef.current;
-    if (!root) return;
-    const slot = root.querySelector<HTMLElement>("[data-measure-slot]");
-    const head = root.querySelector<HTMLElement>("[data-measure-head]");
-    const stamp = root.querySelector<HTMLElement>("[data-measure-stamp]");
-    if (!slot || !stamp) return;
-    const heights = new Map<number, number>();
-    // 避免多个小数像素四舍五入累积后，最后一张卡片伸出纸页。
-    const height = (node: HTMLElement) => Math.ceil(node.getBoundingClientRect().height);
-    root.querySelectorAll<HTMLElement>("[data-measure-id]").forEach((node) => heights.set(Number(node.dataset.measureId), height(node)));
-    const next = {
-      capacity: Math.floor(slot.getBoundingClientRect().height),
-      rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
-      head: head ? height(head) : 0,
-      stamp: height(stamp),
-      heights,
-    };
-    setMeasure((previous) => (sameMeasure(previous, next) ? previous : next));
-  }, []);
-
-  useLayoutEffect(() => {
-    remeasure();
-  }, [remeasure, measureEvents, spread]);
+  const sheets = useMemo(() => entrySheets(month.days), [month.days]);
+  const lastSheet = Math.max(0, sheets.length - 1);
+  const current = book.page < 0 ? lastSheet : Math.min(book.page, lastSheet);
+  const page = sheetPage(current, spread);
+  const pageCount = spread ? spreadCount(sheets.length) : lastSheet + 1;
+  const turn = useCallback((dir: Direction) => book.turnPage(dir, page, pageCount, spread), [book, page, pageCount, spread]);
 
   useEffect(() => {
-    const root = measureRef.current;
-    if (!root || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => remeasure());
-    root.querySelectorAll("[data-measure-slot], [data-measure-list], [data-measure-head]").forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [remeasure, measureEvents, spread]);
-
-  const sheets = useMemo(() => {
-    const capacity = measure?.capacity ?? ESTIMATED_CAPACITY;
-    // 与 SheetPage 里的 mt-3 / space-y-4 / space-y-7 同步，兼容用户调整默认字号。
-    const rem = measure?.rem ?? 16;
-    const metrics = { stampGap: 0.75 * rem, entryGap: rem, dayGap: 1.75 * rem, stamp: measure?.stamp ?? 34 };
-    return packSheets(
-      month.days,
-      (id) => measure?.heights.get(id) ?? ESTIMATED_ENTRY,
-      (sheet) => (!spread && sheet === 0 ? capacity - (measure?.head ?? 0) : capacity),
-      metrics,
-    );
-  }, [measure, month.days, spread]);
-
-  const pageCount = spread ? spreadCount(sheets.length) : sheets.length;
-  const page = book.page < 0 ? pageCount - 1 : Math.min(book.page, pageCount - 1);
-  const turn = useCallback((dir: Direction) => book.turnPage(dir, page, pageCount), [book, page, pageCount]);
+    function onWheel(event: WheelEvent) {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]')) return;
+      if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable="true"], .local-x-scroll')) return;
+      const distance = wheelDistance(event.deltaX, event.deltaY, event.deltaMode, finePointer);
+      if (!distance) return;
+      if (event.cancelable) event.preventDefault();
+      const dir = wheelTurn(distance, event.timeStamp);
+      if (dir) turn(dir);
+    }
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [finePointer, turn, wheelTurn]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -523,7 +471,7 @@ export function JournalBook({
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       const target = event.target;
       if (target instanceof Element && target.closest("input, textarea, select, [contenteditable='true'], [role='slider'], [role='tablist']")) return;
-      if (document.querySelector("[aria-modal='true']")) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], dialog[open]')) return;
       if (turn(event.key === "ArrowRight" ? 1 : -1)) event.preventDefault();
     }
     window.addEventListener("keydown", onKeyDown);
@@ -592,33 +540,15 @@ export function JournalBook({
     event.stopPropagation();
   }
 
-  function handleWheel(event: ReactWheelEvent) {
-    const state = wheelRef.current;
-    if (event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.5) {
-      state.total = 0;
-      return;
-    }
-    window.clearTimeout(state.resetTimer);
-    state.resetTimer = window.setTimeout(() => {
-      state.total = 0;
-    }, 180);
-    if (Date.now() < state.lockedUntil) return;
-    state.total += event.deltaX;
-    if (Math.abs(state.total) < 70) return;
-    turn(state.total > 0 ? 1 : -1);
-    state.total = 0;
-    state.lockedUntil = Date.now() + 700;
-  }
-
   const jumpToDay = useCallback(
     (dateKey: string) => {
-      const sheetIndex = sheets.findIndex((sheet) => sheet.days.some((day) => day.dateKey === dateKey));
+      const sheetIndex = sheets.findIndex(({ day }) => day.dateKey === dateKey);
       if (sheetIndex < 0) return;
       const target = sheetPage(sheetIndex, spread);
-      book.showPage(target, page);
+      book.showPage(sheetIndex, current);
       setFlashKey({ dateKey, at: target === page || reducedMotion ? 0 : 520 });
     },
-    [book, page, reducedMotion, sheets, spread],
+    [book, current, page, reducedMotion, sheets, spread],
   );
 
   const prevMonth = book.hasPrev ? months[index - 1] : null;
@@ -626,9 +556,12 @@ export function JournalBook({
   const leafKey = `${month.key}:${page}`;
   const entriesProps = { month, onChanged, onCreate, isCurrent: month.key === book.currentMonth };
   const pair = spreadSheets(page);
+  const totalPages = lastSheet + (spread ? 2 : 1);
+  const firstPage = spread ? page * 2 + 1 : page + 1;
+  const pageLabel = spread && firstPage < totalPages ? `${firstPage}–${firstPage + 1}` : String(firstPage);
 
   return (
-    <section className="journal-book" aria-roledescription="手账本" aria-label={`${month.year} 年 ${month.month} 月，第 ${page + 1} 页`}>
+    <section className="journal-book" aria-roledescription="手账本" aria-label={`${month.year} 年 ${month.month} 月，第 ${pageLabel} 页`}>
       <motion.div
         ref={stageRef}
         className={cn("journal-book-stage", spread && "is-spread", canTurnPrev && "has-prev", canTurnNext && "has-next")}
@@ -640,7 +573,6 @@ export function JournalBook({
         onPointerDownCapture={() => {
           suppressClickRef.current = false;
         }}
-        onWheel={handleWheel}
         initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         transition={reducedMotion ? MOTION_TRANSITIONS.reduced : MOTION_TRANSITIONS.emphasis}
@@ -666,7 +598,6 @@ export function JournalBook({
                     <SheetPage sheet={sheets[pair.right]} sheetIndex={pair.right} pageNumber={page * 2 + 2} align="right" {...entriesProps} />
                   </BookLeaf>
                 </AnimatePresence>
-                <SheetMeasurer ref={measureRef} side="right" events={measureEvents} onChanged={onChanged} />
               </div>
             </div>
           ) : (
@@ -678,19 +609,11 @@ export function JournalBook({
                     sheetIndex={page}
                     pageNumber={page + 1}
                     align="right"
-                    head={page === 0 ? <FirstPageHead month={month} today={today} onPickDay={jumpToDay} /> : undefined}
-                    onReadFirst={measure && measure.capacity - measure.head >= 48 ? () => jumpToDay(month.days[0].dateKey) : undefined}
+                    calendar={page === 0 ? { today, onPickDay: jumpToDay } : undefined}
                     {...entriesProps}
                   />
                 </BookLeaf>
               </AnimatePresence>
-              <SheetMeasurer
-                ref={measureRef}
-                side="single"
-                events={measureEvents}
-                onChanged={onChanged}
-                head={<FirstPageHead month={month} today={today} onPickDay={() => undefined} />}
-              />
             </div>
           )}
         </motion.div>
@@ -711,7 +634,7 @@ export function JournalBook({
         </div>
         <div className="flex flex-col items-center text-center">
           <span className="font-sc text-xs text-ink-muted">
-            {month.month} 月 · 第 {page + 1} / {pageCount} 页
+            {month.month} 月 · 第 {pageLabel} / {totalPages} 页
           </span>
           <AnimatePresence initial={false}>
             {showHint && (pageCount > 1 || months.length > 1) && (
@@ -741,51 +664,6 @@ export function JournalBook({
         </div>
       </div>
     </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* 测量副本：和真实纸页同宽同高，隐藏渲染所有要排版的卡片                  */
-/* ------------------------------------------------------------------ */
-
-function SheetMeasurer({
-  ref,
-  side,
-  events,
-  head,
-  onChanged,
-}: {
-  ref: Ref<HTMLDivElement>;
-  side: "single" | "right";
-  events: EventSummary[];
-  head?: ReactNode;
-  onChanged: () => Promise<void>;
-}) {
-  return (
-    <MeasuringContext.Provider value={true}>
-      <div ref={ref} className={cn("journal-leaf journal-measure", `journal-leaf-${side}`)} aria-hidden="true" inert>
-        <div className="journal-leaf-body journal-sheet">
-          <div className="journal-sheet-slot" data-measure-slot>
-            {head && (
-              <div className="absolute inset-x-0 top-0 pb-4" data-measure-head>
-                {head}
-              </div>
-            )}
-            <div className="absolute inset-x-0 top-0" data-measure-list>
-              <div data-measure-stamp>
-                <DayStamp day={{ dateKey: "2026-01-01", day: 28, weekday: "周三", events: [], continued: false }} />
-              </div>
-              {events.map((event) => (
-                <div key={event.id} data-measure-id={event.id}>
-                  <TimelineEntry event={event} onChanged={onChanged} />
-                </div>
-              ))}
-            </div>
-          </div>
-          <PageNumber value={0} align="right" />
-        </div>
-      </div>
-    </MeasuringContext.Provider>
   );
 }
 
@@ -990,13 +868,39 @@ function meetingRangeLabel(session: Pick<MeetingSessionOut, "started_on" | "ende
   return session.started_on === session.ended_on ? format(session.started_on) : `${format(session.started_on)} – ${format(session.ended_on)}`;
 }
 
+type CalendarActions = { today: string; onPickDay: (dateKey: string) => void };
+
+function CompactCalendar({ month, calendar }: { month: BookMonth; calendar: CalendarActions }) {
+  const [open, setOpen] = useState(false);
+  const reduced = useReducedMotion();
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger asChild>
+        <button type="button" className="inline-flex min-h-9 items-center gap-1 rounded-full px-2 text-xs text-rose-deep focus-ring">
+          <CalendarDays className="h-4 w-4" aria-hidden="true" />月历
+        </button>
+      </SheetTrigger>
+      <SheetBody open={open}>
+        <SheetContent closeLabel="关闭月历" reducedMotion={reduced} className="!z-[80] mx-auto !min-h-0 max-w-md overflow-y-auto">
+          <SheetTitle className="scrapbook-hand text-xl font-semibold">{month.year} 年 {month.month} 月</SheetTitle>
+          <SheetDescription className="mt-1 text-sm text-ink-soft">{statsLine(month)}</SheetDescription>
+          <BookCalendar month={month} today={calendar.today} className="my-3" onPickDay={(key) => {
+            setOpen(false);
+            calendar.onPickDay(key);
+          }} />
+          <ExportMonthLink monthKey={month.key} compact />
+        </SheetContent>
+      </SheetBody>
+    </Sheet>
+  );
+}
+
 function SheetPage({
   sheet,
   sheetIndex,
   pageNumber,
   align,
-  head,
-  onReadFirst,
+  calendar,
   month,
   isCurrent,
   onChanged,
@@ -1006,60 +910,63 @@ function SheetPage({
   sheetIndex: number;
   pageNumber: number;
   align: "left" | "right";
-  head?: ReactNode;
-  onReadFirst?: () => void;
+  calendar?: CalendarActions;
   month: BookMonth;
   isCurrent: boolean;
   onChanged: () => Promise<void>;
   onCreate: () => void;
 }) {
+  const slotRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLDivElement>(null);
+  const entryRef = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+
+  // 只观察手机首页上的真实内容。月历收起时仍可量高，不改变页码或预渲染其他小事。
+  useLayoutEffect(() => {
+    const slot = slotRef.current;
+    const head = headRef.current;
+    const entry = entryRef.current;
+    if (!slot || !head || !entry) return;
+    const fit = () => setCompact(head.offsetHeight + entry.offsetHeight + 2 > slot.clientHeight);
+    fit();
+    const observer = new ResizeObserver(fit);
+    for (const element of [slot, head, entry]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [calendar?.today, sheet]);
+
   return (
     <div className="journal-leaf-body journal-sheet">
-      {head && <div className="flex-none pb-4">{head}</div>}
-      <div className="journal-sheet-slot">
-        {sheet && sheet.days.length > 0 ? (
-          <ol className="space-y-7">
-            {sheet.days.map((day) => (
-              <li key={day.dateKey} data-book-day={day.dateKey} className="book-day">
-                <DayStamp day={day} monthNumber={month.month} />
-                <ul className="mt-3 space-y-4">
-                  {day.events.map((event) => (
-                    <li key={event.id}>
-                      <TimelineEntry event={event} onChanged={onChanged} />
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ol>
-        ) : sheetIndex === 0 && month.days.length === 0 ? (
-          <EmptyMonth isCurrent={isCurrent} onCreate={onCreate} />
-        ) : head ? (
-          onReadFirst && (
-            <div className="grid h-full place-items-center">
-              <button type="button" onClick={onReadFirst} className="inline-flex min-h-11 items-center gap-1 rounded-full px-4 text-sm text-rose-deep hover:bg-rose/10 focus-ring">
-                看第一笔小事 <ChevronRight className="h-4 w-4" aria-hidden="true" />
-              </button>
+      <div ref={slotRef} className="journal-sheet-slot">
+        {calendar && (
+          <div ref={headRef} className={cn("pb-4", compact && "invisible absolute inset-x-0 top-0")} inert={compact}>
+            <FirstPageHead month={month} {...calendar} />
+          </div>
+        )}
+        {sheet ? (
+          <div ref={entryRef} data-book-day={sheet.day.dateKey} className="book-day">
+            <div className="book-day-stamp">
+              <span className="scrapbook-hand text-[1.7rem] font-semibold leading-none text-ink">{sheet.day.day}</span>
+              <span className="font-sc text-xs text-ink-muted">
+                {month.month} 月 · {sheet.day.weekday}
+                {sheet.continued && " · 接上页"}
+              </span>
+              <span className="book-day-rule" aria-hidden="true" />
+              {calendar && compact && <CompactCalendar month={month} calendar={calendar} />}
             </div>
-          )
+            <div className="mt-3">
+              <TimelineEntry event={sheet.event} onChanged={onChanged} />
+            </div>
+          </div>
+        ) : sheetIndex === 0 ? (
+          <>
+            {calendar && compact && <CompactCalendar month={month} calendar={calendar} />}
+            <div ref={entryRef}><EmptyMonth isCurrent={isCurrent} onCreate={onCreate} /></div>
+          </>
         ) : (
           <p className="journal-blank-note" aria-hidden="true">· 留白 ·</p>
         )}
       </div>
-      <PageNumber value={pageNumber} align={align} />
-    </div>
-  );
-}
-
-function DayStamp({ day, monthNumber }: { day: SheetDay; monthNumber?: number }) {
-  return (
-    <div className="book-day-stamp">
-      <span className="scrapbook-hand text-[1.7rem] font-semibold leading-none text-ink">{day.day}</span>
-      <span className="font-sc text-xs text-ink-muted">
-        {monthNumber ?? Number(day.dateKey.slice(5, 7))} 月 · {day.weekday}
-        {day.continued && " · 接上页"}
-      </span>
-      <span className="book-day-rule" aria-hidden="true" />
+      {(sheet || sheetIndex === 0) && <PageNumber value={pageNumber} align={align} />}
     </div>
   );
 }

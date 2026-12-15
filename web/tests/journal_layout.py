@@ -1,7 +1,6 @@
-"""无界面验证手账的动态语录高度、视口、点击命中、翻页和日期跳转。业务请求均使用合成数据。"""
+"""验证一页一事、月历随对开翻走、桌面滚轮和手机手势，并检查语录换行后的布局与日期跳转。"""
 
 import json
-import re
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
@@ -41,7 +40,7 @@ def mock(route):
             "pair_id": 1,
             "love_started_on": "2025-11-01",
         },
-        "/events": EVENTS,
+        "/events": [*EVENTS, {**EVENTS[0], "id": 7, "created_at": "2026-10-31T09:00:00Z"}],
         "/meeting-sessions": [],
         "/auth/anniversary": {"message": "一起走过秋天。", "days_together": 365},
         "/quotes/sample": {"items": [LONG_QUOTE]},
@@ -95,43 +94,86 @@ def check_gestures(page):
     session.detach()
 
 
+def check_wheel(page):
+    """PC 下滚翻到第 2、3 件，上滚翻回月历，触控板惯性不能连续跳页。"""
+    page.mouse.move(200, 360)
+    for delta in (120, 75, 30):
+        page.mouse.wheel(0, delta)
+    page.wait_for_timeout(350)
+    assert inspect_sheet(page)["entries"] == [2, 3]
+    assert page.locator(".book-calendar").count() == 0
+    page.mouse.wheel(0, -120)
+    page.wait_for_timeout(350)
+    assert inspect_sheet(page)["entries"] == [1]
+    assert page.locator(".book-calendar").is_visible()
+    assert page.evaluate("window.scrollY") == 0
+    page.locator(".page-toolbar [aria-haspopup=dialog]").click()
+    page.locator(".book-month-popover").wait_for()
+    page.mouse.wheel(0, 120)
+    page.wait_for_timeout(300)
+    assert inspect_sheet(page)["entries"] == [1]
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(300)
+    page.mouse.wheel(0, -120)
+    page.wait_for_timeout(350)
+    assert inspect_sheet(page)["entries"] == [7]
+    page.mouse.wheel(0, 120)
+    page.wait_for_timeout(350)
+    assert inspect_sheet(page)["entries"] == [1]
+
+
 def check(page):
     page.set_default_timeout(4000)
     page.route("**/*", mock)
     page.add_init_script("localStorage.setItem('pair-events-token','mock')")
     page.goto(BASE + "/timeline?month=2026-11", wait_until="domcontentloaded", timeout=20000)
-    calendar = page.locator('article .book-calendar button[aria-label^="11 月 30 日"]')
-    calendar.wait_for()
-    page.evaluate("document.fonts.ready")
     pager = page.locator(".journal-pager")
-    page.mouse.move(200, 360)
-    page.mouse.wheel(20, 160)
+    pager.wait_for()
+    page.evaluate("document.fonts.ready")
     page.wait_for_timeout(300)
+    viewport = page.viewport_size
+    width = viewport["width"]
+    if width >= 1024:
+        check_wheel(page)
+    elif width < 500:
+        page.mouse.move(200, 360)
+        page.mouse.wheel(20, 160)
+        page.wait_for_timeout(300)
+        assert inspect_sheet(page)["entries"] == [1]
     page.locator(".timeline-quote-button").click()
     page.locator(".timeline-quote-button .sr-only").filter(has_text=LONG_QUOTE).wait_for(state="attached")
     page.wait_for_timeout(300)
-    match = re.search(r"第 1 / (\d+) 页", pager.inner_text())
-    assert match, pager.inner_text()
-    count = int(match[1])
-    if page.viewport_size["width"] == 407:
+    expected = [[1], [2, 3], [4, 5], [6]] if width >= 1024 else [[i] for i in range(1, 7)]
+    if width == 407:
         check_gestures(page)
-    seen = []
-    for index in range(count):
+    for index, entries in enumerate(expected):
         if index:
             pager.get_by_text("下一页").click()
             page.wait_for_timeout(300)  # 翻页冷却和离场动画
         state = inspect_sheet(page)
         assert state["overflow"] == [0, 0] and not state["covered"] and not state["clipped"], state
-        seen.extend(state["entries"])
-    assert seen == [event["id"] for event in EVENTS], seen
+        assert state["entries"] == entries, state
+        if index:
+            assert page.locator(".book-calendar").count() == 0
+        assert page.locator("article.journal-leaf").evaluate_all(
+            'leaves => leaves.every(leaf => leaf.querySelectorAll(".book-day .scrapbook-entry").length <= 1)'
+        )
     page.reload(wait_until="domcontentloaded", timeout=10000)
-    calendar.wait_for()
+    pager.wait_for()
     page.wait_for_timeout(300)
-    calendar.click()
+    trigger = page.get_by_role("button", name="月历", exact=True)
+    if trigger.is_visible():
+        trigger.click()
+    page.get_by_role("button", name="11 月 28 日", exact=False).click()
     page.wait_for_timeout(300)
-    first = inspect_sheet(page)
-    assert first["entries"][:1] == [1] and not first["clipped"], first
-    print(page.viewport_size, count, "pages OK", flush=True)
+    last = inspect_sheet(page)
+    assert last["entries"] == [6] and not last["clipped"], last
+    if width >= 1024:
+        page.set_viewport_size({"width": 430, "height": 932})
+        page.wait_for_timeout(350)
+        assert inspect_sheet(page)["entries"] == [6]
+        assert "第 6 / 6 页" in pager.inner_text()
+    print(viewport, len(expected), "turn positions OK", flush=True)
 
 
 if __name__ == "__main__":

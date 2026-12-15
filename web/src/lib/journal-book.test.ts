@@ -1,4 +1,4 @@
-// 验证手账月份、月历占位、逐条分页和翻页手势，避免首条记录被月历裁掉或竖滑误翻。
+// 验证手账每件小事独占一页、对开顺序、触屏方向和桌面滚轮惯性。
 import { describe, expect, it } from "vitest";
 import {
   buildBookMonths,
@@ -6,7 +6,9 @@ import {
   monthDateRange,
   monthKeyForRange,
   neighborIndex,
-  packSheets,
+  createWheelTurn,
+  entrySheets,
+  wheelDistance,
   sheetPage,
   shiftMonthKey,
   spreadCount,
@@ -122,8 +124,26 @@ describe("swipeDirection", () => {
   });
 });
 
-describe("packSheets", () => {
-  const metrics = { stamp: 30, stampGap: 10, entryGap: 10, dayGap: 20 };
+describe("wheel turns", () => {
+  it("accepts vertical mouse scrolling only on desktop and ignores ambiguous diagonals", () => {
+    expect(wheelDistance(20, 120, 0, true)).toBe(120);
+    expect(wheelDistance(0, -3, 1, true)).toBe(-48);
+    expect(wheelDistance(0, 1, 2, true)).toBe(100);
+    expect(wheelDistance(0, 120, 0, false)).toBe(0);
+    expect(wheelDistance(-100, 5, 0, false)).toBe(-100);
+    expect(wheelDistance(62, 60, 0, true)).toBe(0);
+  });
+
+  it("turns once for a long inertial burst and accepts a new gesture after release", () => {
+    const turn = createWheelTurn();
+    expect(turn(15, 0)).toBeNull();
+    expect(turn(30, 30)).toBe(1);
+    for (let time = 60; time <= 1200; time += 60) expect(turn(80, time)).toBeNull();
+    expect(turn(-100, 1450)).toBe(-1);
+  });
+});
+
+describe("entrySheets", () => {
   const month = buildBookMonths(
     [
       event(1, "2026-11-05T03:00:00Z"),
@@ -134,39 +154,26 @@ describe("packSheets", () => {
     "2026-11",
   )[0];
 
-  it("fills fixed-height sheets and repeats the day stamp on continued pages", () => {
-    const sheets = packSheets(month.days, () => 100, () => 260, metrics);
-    expect(sheets.map((sheet) => sheet.days.map((day) => [day.dateKey, day.events.map((item) => item.id), day.continued]))).toEqual([
-      [["2026-11-05", [1, 2], false]],
-      [
-        ["2026-11-05", [3], true],
-      ],
-      [["2026-11-02", [4], false]],
-    ]);
-  });
-
-  it.each([-12, 0, 136, 139])("leaves November's six-week calendar alone with %i px left", (remaining) => {
+  it("never merges multiple entries on one day or inserts a calendar-only sheet", () => {
+    const sheets = entrySheets(month.days);
     expect(monthCalendar(month.key)).toHaveLength(6);
-    const sheets = packSheets(month.days, () => 100, (index) => (index === 0 ? remaining : 260), metrics);
-    expect(sheets[0].days).toEqual([]);
-    expect(sheets[1].days[0].continued).toBe(false);
-    expect(sheets.flatMap((sheet) => sheet.days.flatMap((day) => day.events.map((item) => item.id)))).toEqual([1, 2, 3, 4]);
+    expect(sheets.map(({ event, continued }) => [event.id, continued])).toEqual([
+      [1, false], [2, true], [3, true], [4, false],
+    ]);
+    expect(sheets.findIndex(({ day }) => day.dateKey === "2026-11-02")).toBe(3);
+    expect(entrySheets([])).toEqual([]);
   });
 
-  it("keeps an exact fit on the calendar and advances only once for an oversized first entry", () => {
-    const days = [{ ...month.days[0], events: [month.days[0].events[0]] }];
-    expect(packSheets(days, () => 100, () => 140, metrics)).toHaveLength(1);
-    expect(packSheets(days, () => 300, (index) => (index ? 140 : 10), metrics)).toHaveLength(2);
-    expect(packSheets(days, () => 300, () => 140, metrics)).toHaveLength(1);
-  });
-
-  it("uses a smaller first sheet, keeps oversized entries alone and never returns zero sheets", () => {
-    const first = packSheets(month.days, () => 100, (index) => (index === 0 ? 150 : 1000), metrics);
-    expect(first[0].days[0].events.map((item) => item.id)).toEqual([1]);
-    expect(first).toHaveLength(2);
-    const oversized = packSheets(month.days, (id) => (id === 2 ? 900 : 50), () => 300, metrics);
-    expect(oversized[1].days[0].events.map((item) => item.id)).toEqual([2]);
-    expect(packSheets([], () => 0, () => 100, metrics)).toEqual([{ days: [] }]);
+  it.each([0, 1, 2, 3, 4, 5, 20, 21])("turns through %i entries in order, with the calendar only on the first left page", (count) => {
+    const pairs = Array.from({ length: spreadCount(count) }, (_, i) => spreadSheets(i));
+    expect(pairs[0].left).toBeNull();
+    const indices = pairs.flatMap(({ left, right }) => left === null ? [right] : [left, right]);
+    expect(indices.slice(0, count)).toEqual(Array.from({ length: count }, (_, i) => i));
+    expect(indices.length - count).toBeLessThanOrEqual(1);
+    for (const index of indices) {
+      expect(Object.values(pairs[sheetPage(index, true)])).toContain(index);
+      expect(sheetPage(index, false)).toBe(index);
+    }
   });
 
   it("maps sheets onto spreads with the month overview first", () => {
