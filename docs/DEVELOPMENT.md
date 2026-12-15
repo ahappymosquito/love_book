@@ -31,6 +31,12 @@
 
 本地后端默认 `APP_ENV=development`，`.env` 里的占位 `ADMIN_KEY`（`change-me-please`）只会在启动时打印警告，管理端仍可使用。若本地把 `APP_ENV` 设为 `production`（或用 `docker compose` 启动，Compose 默认 `production`），占位密钥会让 `/admin/*` 返回 503，需要换成真实随机密钥。
 
+## 免登录验收
+
+项目验收默认直达本次修改的页面。在本机环境变量或仓库根目录未跟踪的 `.env` 中配置一次 `LOVE_BOOK_PREVIEW_TOKEN`，值为指定验收账号的入口 token。这个变量只供交付验收链接时使用，无需重启服务，也不要加 `NEXT_PUBLIC_` 前缀。
+
+使用实际运行中的前端地址，在首页的 URL 片段内传入 `token` 和 `next`。例如，11 月手账的目标路径是 `/timeline?month=2026-11`，编码后为 `%2Ftimeline%3Fmonth%3D2026-11`。首页读取参数、清理地址栏并在登录成功后跳转。含凭据的链接仅在本机私下使用，文档、提交、日志和聊天中不得写入真实值。未配置专用 token 时，已登录的浏览器可以直接访问同一来源的目标路径。
+
 ## 前端约定速查
 
 - 已登录页面的顶部栏、主内容和桌面底边栏共用 `web/src/lib/page-width.ts` 的宽度表，三者左右边缘对齐；新页面主内容直接用 `PAGE_MAIN_WIDTH_CLASS[...]`，并在 `pageWidthForPath` 登记同一档宽度，不要另写 `max-w-*`。宽内容页（Timeline、约会计划、习惯、周期、手账导出）用 7xl，设置和事件详情用 6xl；大屏优先改成多栏或双页布局，而不是把单列拉宽。
