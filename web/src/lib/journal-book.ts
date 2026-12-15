@@ -1,5 +1,5 @@
 // 首页手账本的纯函数：按北京时间把事件收成「每月一本」（当月即使空着也有，按时间从旧到新排），月内按天分组且最新的一天在最上；
-// packSheets 按实测高度把一个月装进固定高度的纸页（记录多就多翻几页，不在页内滚动），spread* 把纸页映射成对开；
+// packSheets 按实测高度分页，月历可独占首页；spread* 映射对开，swipeDirection 判定横向翻页；
 // 另外提供周一开头的月历格、选月网格的可选范围、相邻页查找和整月起止日期（给 /journal 导出用）。
 
 import { shanghaiDateKey, shanghaiMonthKey } from "./dates";
@@ -148,7 +148,10 @@ export function packSheets(
         const last = sheet.days[sheet.days.length - 1];
         const sameDay = last?.dateKey === day.dateKey;
         const need = sameDay ? metrics.entryGap + height : (sheet.days.length ? metrics.dayGap : 0) + metrics.stamp + metrics.stampGap + height;
-        if (sheet.days.length === 0 || used + need <= capacityOf(sheets.length - 1)) {
+        const capacity = capacityOf(sheets.length - 1);
+        // 月历已占用首页时，连第一笔也必须完整放下。只有整张空白纸才允许超高单条独占。
+        const calendarPage = sheets.length === 1 && capacity < capacityOf(1);
+        if (used + need <= capacity || (!sheet.days.length && !calendarPage)) {
           if (sameDay) last.events.push(event);
           else sheet.days.push({ ...day, events: [event], continued: placedBefore });
           used += need;
@@ -161,6 +164,14 @@ export function packSheets(
     }
   }
   return sheets;
+}
+
+/** 抬手时重新判定方向，短距离的竖滑抖动和反向甩尾都不触发翻页。 */
+export function swipeDirection(x: number, y: number, velocityX: number): -1 | 1 | null {
+  const distance = Math.abs(x);
+  if (distance < 24 || distance <= Math.abs(y) * 1.5) return null;
+  if (distance < 56 && Math.sign(x) * velocityX < 420) return null;
+  return x < 0 ? 1 : -1;
 }
 
 /** 对开模式：第 0 个对开是“月份概览 + 第 1 张纸”，之后每个对开左右各一张纸。 */

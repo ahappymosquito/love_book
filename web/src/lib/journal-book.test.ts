@@ -1,3 +1,4 @@
+// 验证手账月份、月历占位、逐条分页和翻页手势，避免首条记录被月历裁掉或竖滑误翻。
 import { describe, expect, it } from "vitest";
 import {
   buildBookMonths,
@@ -10,6 +11,7 @@ import {
   shiftMonthKey,
   spreadCount,
   spreadSheets,
+  swipeDirection,
   weekdayLabel,
   yearMonthCells,
 } from "./journal-book";
@@ -106,6 +108,20 @@ describe("month helpers", () => {
   });
 });
 
+describe("swipeDirection", () => {
+  it("rejects vertical, diagonal and short gestures even with a fast horizontal tail", () => {
+    expect(swipeDirection(-80, 200, -600)).toBeNull();
+    expect(swipeDirection(80, 70, 600)).toBeNull();
+    expect(swipeDirection(12, 2, 800)).toBeNull();
+    expect(swipeDirection(-35, 2, 800)).toBeNull();
+  });
+
+  it("accepts deliberate swipes and quick horizontal flicks", () => {
+    expect(swipeDirection(-60, 8, 0)).toBe(1);
+    expect(swipeDirection(32, -6, 500)).toBe(-1);
+  });
+});
+
 describe("packSheets", () => {
   const metrics = { stamp: 30, stampGap: 10, entryGap: 10, dayGap: 20 };
   const month = buildBookMonths(
@@ -127,6 +143,21 @@ describe("packSheets", () => {
       ],
       [["2026-11-02", [4], false]],
     ]);
+  });
+
+  it.each([-12, 0, 136, 139])("leaves November's six-week calendar alone with %i px left", (remaining) => {
+    expect(monthCalendar(month.key)).toHaveLength(6);
+    const sheets = packSheets(month.days, () => 100, (index) => (index === 0 ? remaining : 260), metrics);
+    expect(sheets[0].days).toEqual([]);
+    expect(sheets[1].days[0].continued).toBe(false);
+    expect(sheets.flatMap((sheet) => sheet.days.flatMap((day) => day.events.map((item) => item.id)))).toEqual([1, 2, 3, 4]);
+  });
+
+  it("keeps an exact fit on the calendar and advances only once for an oversized first entry", () => {
+    const days = [{ ...month.days[0], events: [month.days[0].events[0]] }];
+    expect(packSheets(days, () => 100, () => 140, metrics)).toHaveLength(1);
+    expect(packSheets(days, () => 300, (index) => (index ? 140 : 10), metrics)).toHaveLength(2);
+    expect(packSheets(days, () => 300, () => 140, metrics)).toHaveLength(1);
   });
 
   it("uses a smaller first sheet, keeps oversized entries alone and never returns zero sheets", () => {

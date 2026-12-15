@@ -1,7 +1,7 @@
 "use client";
 
 // 首页唯一的手账本：每个月是一本小册，默认翻到本月（同一会话内记住上次翻到的月份，也可用 ?month=YYYY-MM 打开）。
-// 书页保持固定比例（高度贴合视口），页内不滚动：隐藏的测量副本量出每张卡片的真实高度，packSheets 把当月小事装进一张张纸，记录多就多翻几页。
+// 书页填满视口剩余空间；量出月历、日期和卡片高度再分页，放不下完整首条时月历独占首页。
 // 左右滑动 / 触控板横扫 / ← → 键 / 底部按钮逐页翻，翻到月末继续翻进下一个月（往回翻落在上个月最后一页）；工具条的箭头和月份网格按月跳。
 // 手机是单页（第一页带月份标题和月历），书页绕左侧装订线翻起；lg 以上是左右对开（第一个对开左页是月历、见面票根、照片和导出入口），翻页时右页先翻过书脊、再落成左页。
 // 翻页只动 transform / opacity，跟手拖动只做轻微掀起，减弱动效时改为淡入淡出；纸张是实体内容层，不用 backdrop-filter。
@@ -29,6 +29,7 @@ import {
   sheetPage,
   spreadCount,
   spreadSheets,
+  swipeDirection,
 } from "@/lib/journal-book";
 import type { BookMonth, BookSheet, SheetDay } from "@/lib/journal-book";
 import { MOTION_EASE, MOTION_TRANSITIONS } from "@/lib/motion";
@@ -42,14 +43,8 @@ const FLIP_SINGLE = 0.56;
 const FLIP_HALF = 0.32;
 const FLIP_LIFT: [number, number, number, number] = [0.45, 0.05, 0.75, 0.35];
 const FLIP_LAND: [number, number, number, number] = [0.2, 0.65, 0.3, 1];
-const SWIPE_DISTANCE = 56;
-const SWIPE_VELOCITY = 420;
 const FLIP_COOLDOWN_MS = 240;
-const STICKY_OFFSET_PX = 148;
 const WEEKDAY_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
-// 与 SheetEntries 里的 mt-3 / space-y-4 / space-y-7 和首页标题区的 mb-6 一一对应。
-const SHEET_METRICS = { stampGap: 12, entryGap: 16, dayGap: 28 };
-const HEAD_GAP = 24;
 const ESTIMATED_ENTRY = 150;
 const ESTIMATED_CAPACITY = 520;
 
@@ -426,13 +421,14 @@ function useSwipeHint(): [boolean, () => void] {
 
 interface SheetMeasure {
   capacity: number;
+  rem: number;
   head: number;
   stamp: number;
   heights: ReadonlyMap<number, number>;
 }
 
 function sameMeasure(left: SheetMeasure | null, right: SheetMeasure): boolean {
-  if (!left || left.capacity !== right.capacity || left.head !== right.head || left.stamp !== right.stamp) return false;
+  if (!left || left.capacity !== right.capacity || left.rem !== right.rem || left.head !== right.head || left.stamp !== right.stamp) return false;
   if (left.heights.size !== right.heights.size) return false;
   for (const [id, height] of right.heights) if (left.heights.get(id) !== height) return false;
   return true;
@@ -459,7 +455,6 @@ export function JournalBook({
   const panRef = useRef<{ width: number } | null>(null);
   const suppressClickRef = useRef(false);
   const wheelRef = useRef({ total: 0, lockedUntil: 0, resetTimer: 0 });
-  const firstRenderRef = useRef(true);
   const [showHint, dismissHint] = useSwipeHint();
   const [measure, setMeasure] = useState<SheetMeasure | null>(null);
   const [flashKey, setFlashKey] = useState<{ dateKey: string; at: number } | null>(null);
@@ -480,8 +475,16 @@ export function JournalBook({
     const stamp = root.querySelector<HTMLElement>("[data-measure-stamp]");
     if (!slot || !stamp) return;
     const heights = new Map<number, number>();
-    root.querySelectorAll<HTMLElement>("[data-measure-id]").forEach((node) => heights.set(Number(node.dataset.measureId), node.offsetHeight));
-    const next = { capacity: slot.clientHeight, head: head ? head.offsetHeight + HEAD_GAP : 0, stamp: stamp.offsetHeight, heights };
+    // 避免多个小数像素四舍五入累积后，最后一张卡片伸出纸页。
+    const height = (node: HTMLElement) => Math.ceil(node.getBoundingClientRect().height);
+    root.querySelectorAll<HTMLElement>("[data-measure-id]").forEach((node) => heights.set(Number(node.dataset.measureId), height(node)));
+    const next = {
+      capacity: Math.floor(slot.getBoundingClientRect().height),
+      rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      head: head ? height(head) : 0,
+      stamp: height(stamp),
+      heights,
+    };
     setMeasure((previous) => (sameMeasure(previous, next) ? previous : next));
   }, []);
 
@@ -498,8 +501,10 @@ export function JournalBook({
   }, [remeasure, measureEvents, spread]);
 
   const sheets = useMemo(() => {
-    const capacity = measure?.capacity || ESTIMATED_CAPACITY;
-    const metrics = { ...SHEET_METRICS, stamp: measure?.stamp ?? 34 };
+    const capacity = measure?.capacity ?? ESTIMATED_CAPACITY;
+    // 与 SheetPage 里的 mt-3 / space-y-4 / space-y-7 同步，兼容用户调整默认字号。
+    const rem = measure?.rem ?? 16;
+    const metrics = { stampGap: 0.75 * rem, entryGap: rem, dayGap: 1.75 * rem, stamp: measure?.stamp ?? 34 };
     return packSheets(
       month.days,
       (id) => measure?.heights.get(id) ?? ESTIMATED_ENTRY,
@@ -511,19 +516,6 @@ export function JournalBook({
   const pageCount = spread ? spreadCount(sheets.length) : sheets.length;
   const page = book.page < 0 ? pageCount - 1 : Math.min(book.page, pageCount - 1);
   const turn = useCallback((dir: Direction) => book.turnPage(dir, page, pageCount), [book, page, pageCount]);
-
-  useEffect(() => {
-    if (firstRenderRef.current) {
-      firstRenderRef.current = false;
-      return;
-    }
-    const stage = stageRef.current;
-    if (!stage) return;
-    const top = stage.getBoundingClientRect().top;
-    if (top < STICKY_OFFSET_PX - 8) {
-      window.scrollTo({ top: window.scrollY + top - STICKY_OFFSET_PX, behavior: reducedMotion ? "auto" : "smooth" });
-    }
-  }, [month.key, page, reducedMotion]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -561,7 +553,7 @@ export function JournalBook({
 
   function handlePanStart(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     const pointerType = "pointerType" in event ? event.pointerType : "touch";
-    if (pointerType === "mouse" || Math.abs(info.offset.x) <= Math.abs(info.offset.y)) {
+    if (pointerType !== "touch" || Math.abs(info.offset.x) <= Math.abs(info.offset.y)) {
       panRef.current = null;
       return;
     }
@@ -584,17 +576,13 @@ export function JournalBook({
     shift.set(effective > 0 ? Math.min(52, effective * 0.3) : effective * 0.05);
   }
 
-  function handlePanEnd(_event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
+  function handlePanEnd(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     const pan = panRef.current;
     panRef.current = null;
     settleDrag();
-    if (!pan) return;
-    const { x } = info.offset;
-    const vx = info.velocity.x;
-    let turned = false;
-    if (x < -SWIPE_DISTANCE || vx < -SWIPE_VELOCITY) turned = turn(1);
-    else if (x > SWIPE_DISTANCE || vx > SWIPE_VELOCITY) turned = turn(-1);
-    if (turned) dismissHint();
+    if (!pan || event.type.endsWith("cancel")) return;
+    const dir = swipeDirection(info.offset.x, info.offset.y, info.velocity.x);
+    if (dir && turn(dir)) dismissHint();
   }
 
   function handleClickCapture(event: ReactMouseEvent) {
@@ -605,8 +593,11 @@ export function JournalBook({
   }
 
   function handleWheel(event: ReactWheelEvent) {
-    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.2) return;
     const state = wheelRef.current;
+    if (event.ctrlKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.5) {
+      state.total = 0;
+      return;
+    }
     window.clearTimeout(state.resetTimer);
     state.resetTimer = window.setTimeout(() => {
       state.total = 0;
@@ -688,6 +679,7 @@ export function JournalBook({
                     pageNumber={page + 1}
                     align="right"
                     head={page === 0 ? <FirstPageHead month={month} today={today} onPickDay={jumpToDay} /> : undefined}
+                    onReadFirst={measure && measure.capacity - measure.head >= 48 ? () => jumpToDay(month.days[0].dateKey) : undefined}
                     {...entriesProps}
                   />
                 </BookLeaf>
@@ -704,7 +696,7 @@ export function JournalBook({
         </motion.div>
       </motion.div>
 
-      <div className="mt-3 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-1">
+      <div className="journal-pager mt-2 grid min-h-11 grid-cols-[1fr_auto_1fr] items-center gap-2 px-1">
         <div>
           {canTurnPrev && (
             <button
@@ -775,7 +767,7 @@ function SheetMeasurer({
         <div className="journal-leaf-body journal-sheet">
           <div className="journal-sheet-slot" data-measure-slot>
             {head && (
-              <div className="absolute inset-x-0 top-0" data-measure-head>
+              <div className="absolute inset-x-0 top-0 pb-4" data-measure-head>
                 {head}
               </div>
             )}
@@ -816,7 +808,7 @@ function statsLine(month: BookMonth): string {
 
 function MonthHeading({ month, size, action }: { month: BookMonth; size: "md" | "lg"; action?: ReactNode }) {
   return (
-    <header className="flex items-end justify-between gap-3">
+    <header className="book-heading flex items-end justify-between gap-3">
       <div className="min-w-0">
         <p className="font-sc text-xs font-medium tracking-wide text-ink-muted">{month.year}</p>
         <h2 className={cn("scrapbook-hand font-semibold leading-none text-ink", size === "lg" ? "mt-1 text-[3rem]" : "mt-0.5 text-[2.2rem]")}>
@@ -1004,6 +996,7 @@ function SheetPage({
   pageNumber,
   align,
   head,
+  onReadFirst,
   month,
   isCurrent,
   onChanged,
@@ -1014,6 +1007,7 @@ function SheetPage({
   pageNumber: number;
   align: "left" | "right";
   head?: ReactNode;
+  onReadFirst?: () => void;
   month: BookMonth;
   isCurrent: boolean;
   onChanged: () => Promise<void>;
@@ -1021,7 +1015,7 @@ function SheetPage({
 }) {
   return (
     <div className="journal-leaf-body journal-sheet">
-      {head && <div className="mb-6 flex-none">{head}</div>}
+      {head && <div className="flex-none pb-4">{head}</div>}
       <div className="journal-sheet-slot">
         {sheet && sheet.days.length > 0 ? (
           <ol className="space-y-7">
@@ -1040,6 +1034,14 @@ function SheetPage({
           </ol>
         ) : sheetIndex === 0 && month.days.length === 0 ? (
           <EmptyMonth isCurrent={isCurrent} onCreate={onCreate} />
+        ) : head ? (
+          onReadFirst && (
+            <div className="grid h-full place-items-center">
+              <button type="button" onClick={onReadFirst} className="inline-flex min-h-11 items-center gap-1 rounded-full px-4 text-sm text-rose-deep hover:bg-rose/10 focus-ring">
+                看第一笔小事 <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )
         ) : (
           <p className="journal-blank-note" aria-hidden="true">· 留白 ·</p>
         )}
@@ -1064,7 +1066,7 @@ function DayStamp({ day, monthNumber }: { day: SheetDay; monthNumber?: number })
 
 function EmptyMonth({ isCurrent, onCreate }: { isCurrent: boolean; onCreate: () => void }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center px-2 py-4 text-center">
+    <div className="book-empty flex h-full flex-col items-center justify-center px-2 py-4 text-center">
       <span className="grid h-12 w-12 place-items-center rounded-2xl bg-peach/22 text-rose-deep">
         <CalendarHeart className="h-6 w-6" aria-hidden="true" />
       </span>

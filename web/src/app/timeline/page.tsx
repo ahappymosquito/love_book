@@ -1,6 +1,7 @@
 "use client";
 
-// Timeline home: a queued relationship quote, then a sticky toolbar (手账 / 见面 segmented control plus month navigation with a one-tap month grid) above a single scrapbook book (JournalBook) that opens on the current month with fixed-height pages sized to the viewport, flowing a busy month's day-grouped entries across several sheets that turn left/right instead of scrolling; the 见面 view keeps ticket-styled meeting groups (two columns on xl) with an export link, and gift cards keep the unwrap overlay. A header 手账 button links to /journal. Months and "today" follow the Asia/Shanghai calendar, and only events inside a meeting range count as 见面.
+// 时间线首页：手账按动态视口分配话语、工具条、书页与底栏空间；见面列表保留自然滚动。
+// 月份和今天按北京时间计算，见面按日期范围分组，保留手账导出与拆礼物入口。
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -321,7 +322,7 @@ function TimelineInner() {
   const relationshipDays = anniversary?.days_together ?? daysTogether(me.love_started_on, todayDateOnly());
 
   return (
-    <div className="viewport-guard min-h-dvh w-full">
+    <div className={cn("viewport-guard min-h-dvh w-full", timelineView === "book" && "timeline-book-view")}>
       <AppHeader
         mode="compact"
         rightSlot={
@@ -366,7 +367,7 @@ function TimelineInner() {
               animate={{ opacity: 1, x: 0 }}
               exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: timelineView === "meetings" ? -6 : 6 }}
               transition={reducedMotion ? MOTION_TRANSITIONS.reduced : MOTION_TRANSITIONS.fast}
-              className="min-w-0"
+              className={cn("min-w-0", timelineView === "book" && "timeline-book-content")}
             >
               {timelineView === "meetings" ? (
                 meetingGroups.length === 0 ? (

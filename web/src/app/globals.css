@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   每个组件类只定义一次；底栏选中镜片只用色调/描边/阴影，不叠加 backdrop-filter；--lb-header-clearance / --lb-nav-clearance 统一顶部栏与底边栏避让。 */
+   手账按剩余视口空间和书页实际高度排版；底栏选中镜片不叠加 backdrop-filter；--lb-header-clearance / --lb-nav-clearance 统一顶部栏与底边栏避让。 */
 
 @tailwind base;
 @tailwind components;
@@ -1458,13 +1458,45 @@
   background-size: 100% 100%, 100% 28px;
 }
 
-/* 首页手账本：单页（手机）/ 对开（lg+）、书页厚度、翻页阴影、月历和选月网格。
-   书页高度固定贴合视口（扣掉顶栏、吸顶工具条、翻页按钮和底栏），页内不滚动，内容多就分到下一页。 */
+/* 让顶栏、话语、工具条、翻页按钮按内容占位，余下的高度才是书页。见面列表不受约束。 */
+.timeline-book-view,
+.timeline-book-view main,
+.timeline-book-content,
 .journal-book {
-  --lb-book-page-h: clamp(26rem, calc(100dvh - var(--lb-header-clearance) - var(--lb-book-chrome) - 8rem), 58rem);
+  display: flex;
+  flex-direction: column;
 }
 
+.timeline-book-view main,
+.timeline-book-content,
+.journal-book,
 .journal-book-stage {
+  flex: 1 0 auto;
+}
+
+.timeline-book-view { height: 100dvh; }
+
+.timeline-book-view main {
+  padding-block: 0.75rem var(--lb-book-chrome);
+}
+
+.timeline-book-view .timeline-quote-panel {
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.timeline-book-view .timeline-quote-button {
+  min-height: 0;
+  margin-top: 0.25rem;
+  font-size: clamp(1.125rem, 2vw, 1.5rem);
+}
+
+.timeline-book-view .timeline-quote-button > span:first-child { min-height: 0; }
+.timeline-book-view .page-toolbar { margin-bottom: 0.75rem; }
+
+.journal-book-stage {
+  container: book-stage / size;
+  min-height: 18rem;
   position: relative;
   padding-inline: 0.375rem;
   perspective: 2400px;
@@ -1493,6 +1525,7 @@
 .journal-book-stage.has-next::after { right: 0; border-radius: 0 6px 6px 0; }
 
 .journal-book-lift {
+  --lb-book-page-h: 100cqh;
   position: relative;
   transform-origin: left center;
 }
@@ -1677,6 +1710,47 @@
 
 .journal-leaf-left .book-calendar { padding: 1rem 1rem 1.1rem; }
 .journal-leaf-left .book-calendar-day { height: 2.35rem; border-radius: 12px; font-size: 0.875rem; }
+
+/* 单页和隐藏测量副本共用同一容器，六行月份也要给日期、导出和页码留足空间。 */
+@container book-stage (max-height: 38rem) {
+  .journal-leaf .journal-leaf-body { padding-block: 0.875rem 0.625rem; }
+  .journal-leaf .book-calendar { margin-top: 0.625rem; padding-block: 0.5rem; }
+  .journal-leaf .book-calendar-day { height: 1.625rem; }
+  .book-heading > div { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 0.75rem; }
+  .book-heading h2 { grid-column: 1; grid-row: 1 / 3; margin: 0; font-size: 2rem; line-height: 1; }
+  .book-heading p { margin: 0; }
+  .journal-page-number { margin-top: 0.25rem; }
+  .book-empty { padding-block: 0; }
+  .book-empty > span, .book-empty > p { display: none; }
+  .book-empty h3 { margin-top: 0; }
+  .book-empty button { margin-top: 0.5rem; }
+}
+
+@container book-stage (max-height: 24rem) {
+  .journal-leaf .book-calendar { margin-top: 0.375rem; padding-block: 0.25rem; }
+  .journal-leaf .book-calendar-day { height: 1.5rem; }
+  .journal-leaf .book-calendar .grid { row-gap: 0.125rem; }
+  .journal-page-number, .book-empty h3 { display: none; }
+  .book-empty button { margin-top: 0; }
+  .journal-leaf .scrapbook-card { padding: 0.625rem; }
+  .scrapbook-card .line-clamp-3 { -webkit-line-clamp: 1; }
+  .scrapbook-card .pill { padding: 0.25rem 0.5rem; }
+}
+
+@media (max-width: 375px) {
+  .timeline-book-view .segmented-control-item { min-width: 0; padding-inline: 0.5rem; }
+  .timeline-book-view .page-toolbar [aria-haspopup="dialog"] { min-width: 0; padding-inline: 0.25rem; }
+  .book-heading { gap: 0.375rem; }
+  .book-heading a, .journal-pager button { padding-inline: 0.375rem; }
+}
+
+@media (max-height: 47rem) {
+  .timeline-book-view main { padding-top: 0.25rem; }
+  .timeline-book-view .timeline-quote-panel { padding-block: 0.375rem; margin-bottom: 0.375rem; }
+  .timeline-book-view .timeline-quote-button { font-size: 1rem; }
+  .timeline-book-view .page-toolbar { margin-bottom: 0.5rem; }
+  .journal-pager { margin-top: 0.25rem; }
+}
 
 .book-calendar-day.has-entry {
   background: oklch(var(--lb-rose) / 0.13);

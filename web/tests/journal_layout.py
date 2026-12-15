@@ -1,0 +1,148 @@
+"""无界面验证首页手账的视口、点击命中、翻页和日期跳转。所有业务请求均使用合成数据。"""
+
+import json
+import re
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright
+
+BASE = "http://127.0.0.1:3314"
+SIZES = [(407, 885), (430, 932), (375, 667), (360, 640), (768, 1024), (1440, 900)]
+EVENTS = [
+    {
+        "id": i,
+        "pair_id": 1,
+        "creator_id": 1,
+        "title": "周末的散步" * (8 if i == 2 else 1),
+        "description": "走到路灯亮起来。" * (18 if i == 2 else 1),
+        "created_at": f"2026-11-{30 - i // 3:02}T{12 - i:02}:00:00Z",
+        "event_kind": "offline_meeting" if i == 2 else "memory",
+        "visibility_mode": "public",
+        "meeting_session_id": 1 if i == 2 else None,
+        "meeting_session": {"id": 1, "title": "秋天的第一次散步"} if i == 2 else None,
+        "image_count": 1 if i == 2 else 0,
+        "preview_image": {"id": 7} if i == 2 else None,
+        "submission_state": {"unlocked": True},
+    }
+    for i in range(1, 7)
+]
+
+
+def mock(route):
+    url = route.request.url
+    path = urlsplit(url).path.removeprefix("/api")
+    if url.startswith(BASE + "/") and (path == "/timeline" or path.startswith("/_next/")):
+        return route.continue_()
+    data = {
+        "/auth/me": {
+            "user": {"id": 1, "display_name": "甲"},
+            "counterpart": {"id": 2, "display_name": "乙"},
+            "pair_id": 1,
+            "love_started_on": "2025-11-01",
+        },
+        "/events": EVENTS,
+        "/meeting-sessions": [],
+        "/auth/anniversary": {"message": "一起走过秋天。", "days_together": 365},
+        "/quotes/sample": {"items": ["一起走过冬天。"]},
+        "/cycles/dashboard": {"logs": [], "stats": {}},
+    }
+    if path not in data:
+        return route.abort()
+    return route.fulfill(content_type="application/json", body=json.dumps(data[path]))
+
+
+def inspect_sheet(page):
+    return page.evaluate("""() => {
+      const root = document.documentElement;
+      const pager = document.querySelector('.journal-pager').getBoundingClientRect();
+      const nav = document.querySelector('nav').getBoundingClientRect();
+      const entries = [...document.querySelectorAll('.book-day a[href^="/timeline/"]')];
+      const clipped = entries.filter(a => {
+        const r = a.getBoundingClientRect();
+        const slot = a.closest('.journal-sheet-slot').getBoundingClientRect();
+        return r.y < slot.y || r.bottom > slot.bottom ||
+          [r.y+8, r.y+r.height/2, r.bottom-8].some(y =>
+            !a.contains(document.elementFromPoint(r.x+r.width/2, y)));
+      });
+      return {
+        overflow: [root.scrollWidth-root.clientWidth, root.scrollHeight-root.clientHeight],
+        covered: Math.round(pager.bottom) > Math.round(nav.top),
+        clipped: clipped.map(a => a.pathname),
+        entries: entries.map(a => Number(a.pathname.split('/').pop())),
+      };
+    }""")
+
+
+def check_gestures(page):
+    """先横移几像素再竖滑，最后用一次明确的横滑作对照。"""
+    session = page.context.new_cdp_session(page)
+    for points, expected in [
+        ([(250, 390), (235, 392), (190, 440), (155, 560), (152, 610)], 1),
+        ([(250, 395), (220, 395), (180, 400), (145, 405), (123, 409)], 2),
+    ]:
+        for index, (x, y) in enumerate(points):
+            session.send("Input.dispatchTouchEvent", {
+                "type": "touchMove" if index else "touchStart",
+                "touchPoints": [{"x": x, "y": y}],
+            })
+            page.wait_for_timeout(40)
+        session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        page.wait_for_timeout(300)
+        assert f"第 {expected} /" in page.locator(".journal-pager").inner_text()
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(300)
+    session.detach()
+
+
+def check(page):
+    page.set_default_timeout(4000)
+    page.route("**/*", mock)
+    page.add_init_script("localStorage.setItem('pair-events-token','mock')")
+    page.goto(BASE + "/timeline?month=2026-11", wait_until="domcontentloaded", timeout=20000)
+    calendar = page.locator('article .book-calendar button[aria-label^="11 月 30 日"]')
+    calendar.wait_for()
+    page.evaluate("document.fonts.ready")
+    pager = page.locator(".journal-pager")
+    page.mouse.move(200, 360)
+    page.mouse.wheel(20, 160)
+    page.wait_for_timeout(300)
+    match = re.search(r"第 1 / (\d+) 页", pager.inner_text())
+    assert match, pager.inner_text()
+    count = int(match[1])
+    if page.viewport_size["width"] == 407:
+        check_gestures(page)
+    seen = []
+    for index in range(count):
+        if index:
+            pager.get_by_text("下一页").click()
+            page.wait_for_timeout(300)  # 翻页冷却和离场动画
+        state = inspect_sheet(page)
+        assert state["overflow"] == [0, 0] and not state["covered"] and not state["clipped"], state
+        seen.extend(state["entries"])
+    assert seen == [event["id"] for event in EVENTS], seen
+    page.reload(wait_until="domcontentloaded", timeout=10000)
+    calendar.wait_for()
+    page.wait_for_timeout(300)
+    calendar.click()
+    page.wait_for_timeout(300)
+    first = inspect_sheet(page)
+    assert first["entries"][:1] == [1] and not first["clipped"], first
+    print(page.viewport_size, count, "pages OK", flush=True)
+
+
+if __name__ == "__main__":
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, timeout=8000)
+        for width, height in SIZES:
+            page = browser.new_page(
+                viewport={"width": width, "height": height},
+                device_scale_factor=3 if width < 500 else 1,
+                is_mobile=width < 500,
+                has_touch=width < 500,
+                reduced_motion="reduce",
+            )
+            try:
+                check(page)
+            finally:
+                page.close()
+        browser.close()
