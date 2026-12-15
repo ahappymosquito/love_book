@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 发布前镜像冒烟（release-images 工作流在推送任何版本标签之前调用）。
 # backend：启动容器（隔离的 SQLite），/health 的 version 必须等于 VERSION，git_sha 必须等于构建提交。
-# frontend：启动容器，首页必须返回 HTTP 200。两者都核对 OCI 版本标签，失败时输出容器日志。
+# frontend：启动容器，首页和手账入口必须返回 HTTP 200。两者都核对 OCI 版本标签，失败时输出容器日志。
 # 用法：bash scripts/ci_smoke_image.sh backend|frontend IMAGE EXPECTED_VERSION [EXPECTED_GIT_SHA]
 
 set -euo pipefail
@@ -40,7 +40,7 @@ case "${component}" in
             "${image}" >/dev/null
         body=""
         for _ in $(seq "${attempts}"); do
-            if body="$(curl -fsS http://127.0.0.1:18000/health)"; then
+            if body="$(curl -fsS --max-time 5 http://127.0.0.1:18000/health)"; then
                 break
             fi
             body=""
@@ -69,12 +69,15 @@ PY
         docker run -d --name "${name}" -p 127.0.0.1:13000:3000 "${image}" >/dev/null
         code=""
         for _ in $(seq "${attempts}"); do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:13000/ || true)"
+            code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:13000/ || true)"
             [[ "${code}" == "200" ]] && break
             sleep 2
         done
         [[ "${code}" == "200" ]] || { echo "frontend / returned ${code:-no response}" >&2; exit 1; }
         echo "frontend_smoke_ok version=${expected_version}"
+        code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1:13000/timeline)"
+        [[ "${code}" == "200" ]] || { echo "frontend /timeline returned ${code}" >&2; exit 1; }
+        echo "timeline_smoke_ok version=${expected_version}"
         ;;
     *)
         echo "unknown component ${component}" >&2

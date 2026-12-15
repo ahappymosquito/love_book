@@ -1,4 +1,4 @@
-# Build stable-release images, smoke-test both containers, publish immutable X.Y.Z / sha tags,
+# Test both apps, build stable-release images, smoke-test both containers, publish immutable X.Y.Z / sha tags,
 # then move the convenience latest pointer and publish the GitHub Release.
 # Production pins the immutable X.Y.Z tag (LOVE_BOOK_IMAGE_TAG); latest is never the deploy source of truth.
 name: release-images
@@ -48,10 +48,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      - name: Install and build locked frontend
+      - name: Install, test and build locked frontend
         working-directory: web
         run: |
           npm ci --no-audit --no-fund
+          npm test
           npm run build
 
   prep:

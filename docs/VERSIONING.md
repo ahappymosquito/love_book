@@ -16,49 +16,44 @@
 3. 运行 `python scripts/version.py check`、后端测试和前端构建。
 4. 合并代码，但不为每个提交递增应用版本。
 
-普通 push 和 pull request 由 `ci.yml` 验证版本、Poetry 锁文件、后端测试和前端生产构建，不会发布镜像。
+普通 push 和 pull request 由 `ci.yml` 验证版本、锁定依赖、前后端单元测试和前端生产构建，不会发布镜像。完整操作和发布证据见[发布操作清单](RELEASE_RUNBOOK.md)。
 
 ## 准备发布
 
-以下示例把本次版本准备为 `0.5.0`：
+以下以 `0.15.0` 为例。先编辑根目录 `VERSION`，将 `CHANGELOG.md` 中待发布内容放到带日期的版本标题下。
 
 ```powershell
-# 1. 只编辑根 VERSION，并整理 CHANGELOG.md 的 Unreleased
 python scripts/version.py sync
-python scripts/version.py check --tag v0.5.0
+python scripts/version.py check --tag v0.15.0
 
 # 2. 使用锁文件验证
 poetry sync --no-root
 poetry run python -m pytest -q --basetemp=.pytest-tmp-release-local
-cmd /c "cd web && npm ci --no-audit --no-fund && npm run build"
+cmd /c "cd web && npm ci --no-audit --no-fund && npm test && npm run build"
 
-# 3. 在干净容器上下文中构建候选镜像并做 HTTP 冒烟
-docker build --build-arg APP_GIT_SHA=release-candidate -t love-book-backend:0.5.0-rc .
-docker build --build-arg NEXT_PUBLIC_API_BASE=/api -t love-book-frontend:0.5.0-rc web
-
-# 4. 只有候选镜像通过后，才创建发布提交与 annotated tag
+# 3. 在生产更新前确认下方镜像冒烟成功
 git add VERSION CHANGELOG.md web/package.json web/package-lock.json
-git commit -m "chore: release 0.5.0"
-git tag -a v0.5.0 -m "Love Book 0.5.0"
+git commit -m "chore: release 0.15.0"
+git tag -a v0.15.0 -m "Love Book 0.15.0"
 ```
 
-候选镜像必须实际启动：后端 `/health` 需要返回候选版本和构建标识，前端首页需要返回 HTTP 200。只有明确推送 `vX.Y.Z` 标签才会发布 GHCR 镜像。发布工作流 `release-images` 会拒绝与 `VERSION` 不一致的标签，然后按 `verify → smoke → publish → promote-latest → release` 执行：`smoke` 用 `scripts/ci_smoke_image.sh` 启动未推送的候选镜像（后端用隔离 SQLite，`/health` 的 `version` 等于 `VERSION`、`git_sha` 等于构建提交；前端首页 200；核对 OCI 版本标签），通过后才为前后端推送 `0.5.0` 与 `sha-xxxxxxx` 两类不可变标签，再移动 `latest` 并创建 GitHub Release。
+只有明确推送 `vX.Y.Z` 标签才会触发 GHCR 镜像发布。工作流 `release-images` 拒绝与 `VERSION` 不一致的标签，按 `verify → prep → smoke → publish → promote-latest → release` 执行。在没有本机 Docker 引擎的环境中，由 Actions 在推送镜像之前实际启动两个候选容器并运行 `scripts/ci_smoke_image.sh`。后端使用隔离 SQLite，`/health` 的 `version` 和 `git_sha` 必须匹配版本和构建提交。前端首页与 `/timeline` 必须返回 200。两者的 OCI 版本标签也要匹配。通过后为前后端推送 `0.15.0` 与 `sha-xxxxxxx` 标签，再移动 `latest` 并创建 GitHub Release。
 
-Git 标签带 `v`（`v0.5.0`），镜像标签不带（`0.5.0`）。`latest` 只是便捷指针，生产不跟随它；普通 `master` push 不会移动 `latest`。
+Git 标签带 `v`（`v0.15.0`），镜像标签不带（`0.15.0`）。生产固定版本，普通 `master` push 不会移动 `latest`。
 
 ## 智能体打包到生产
 
 镜像发布成功后，用命名 SSH 主机把稳定版送到生产，不要手写 IP 或把私钥放进仓库。智能体只读 `LOVE_BOOK_SSH_HOSTS`（`~/.ssh/config` 的 Host 名）；CLI 是 `python scripts/deploy_host.py`。第一项做检查，`User=root` 的项跑更新器。完整说明见 [`DEPLOYMENT.md`](DEPLOYMENT.md)。
 
 ```powershell
-python scripts/deploy_host.py package --tag v0.5.0
+python scripts/deploy_host.py package --tag v0.15.0
 python scripts/deploy_host.py check --host cn-ts3
 python scripts/deploy_host.py status --host cn-ts3
 python scripts/deploy_host.py update --host cn --dry-run
 python scripts/deploy_host.py update --host cn --yes
 ```
 
-`update --yes` 会 SSH 到具备更新能力的主机，执行 `LOVE_BOOK_IMAGE_TAG='0.5.0' bash /home/ts3/love-book/update.sh`，标签取自本地 `VERSION`。更新器确认两套镜像的 OCI 版本标签完全一致，仅在发现新版本时创建 `pre-release` 恢复点，然后启动并验证 `/api/health` 和首页；`deploy_host.py` 随后轮询 `/api/health`，`version` 与 `VERSION` 不一致就以失败退出。未经当次明确授权不得加 `--yes`。
+`update --yes` 会 SSH 到具备更新能力的主机，执行 `LOVE_BOOK_IMAGE_TAG='0.15.0' bash /home/ts3/love-book/update.sh`，标签取自本地 `VERSION`。更新器确认两套镜像的 OCI 版本标签完全一致，仅在发现新版本时创建 `pre-release` 恢复点，然后启动并验证 `/api/health` 和首页。`deploy_host.py` 随后轮询 `/api/health`，`version` 与 `VERSION` 不一致就以失败退出。未经当次明确授权不得加 `--yes`。
 
 服务器上的 `update.sh` 不在仓库里。它只接受 `LOVE_BOOK_IMAGE_TAG` 并拉取对应的 `X.Y.Z` 镜像，说明见 [`DEPLOYMENT.md`](DEPLOYMENT.md) 的“服务器 `update.sh` 按固定标签拉取”。
 

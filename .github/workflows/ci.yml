@@ -1,4 +1,4 @@
-# Validate every normal change (version, locked backend tests, frontend build) with read-only token
+# Validate every normal change (version, locked backend and frontend tests, frontend build) with read-only token
 # scope and a bounded job timeout; never publishes images or release artifacts.
 name: ci
 
@@ -44,6 +44,10 @@ jobs:
       - name: Install locked frontend dependencies
         working-directory: web
         run: npm ci --no-audit --no-fund
+
+      - name: Test frontend
+        working-directory: web
+        run: npm test
 
       - name: Build frontend
         working-directory: web

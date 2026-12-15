@@ -1,5 +1,7 @@
 # Love Book 部署
 
+按版本执行发布、核对提交与归档时，先看[发布操作清单](RELEASE_RUNBOOK.md)。
+
 本仓库用 Docker Compose 运行后端和前端。公网 80/443 由**宿主机 Nginx** 暴露，并为 `tingle272.xyz`、`www.tingle272.xyz`、`cdn.tingle272.xyz` 提供 HTTPS。TLS 用 certbot webroot 续期，80/443 只留给主机 Nginx。
 
 - **域名**：`tingle272.xyz`（含 `www.tingle272.xyz`）；静态 CDN 为 `cdn.tingle272.xyz`
@@ -18,7 +20,7 @@
 - 普通分支 push、pull request 和手动 dispatch 都不会构建或推送镜像。
 - 本地创建标签不会触发远程构建；只有显式推送匹配标签时才会触发。
 - 标签应指向已经通过测试、且 `VERSION`、前端清单和 Changelog 均一致的提交。
-- `release-images`（`.github/workflows/docker-build.yml`）依次执行 `verify`（版本、后端测试、前端构建）→ `smoke` → `publish` → `promote-latest` → `release`。`smoke` 先在本地构建候选镜像并运行 `scripts/ci_smoke_image.sh`：后端用隔离 SQLite 启动，`/health` 的 `version` 必须等于 `VERSION`、`git_sha` 必须等于构建提交；前端首页必须返回 200；两者都核对 OCI 版本标签。冒烟通过后才推送不可变标签 `X.Y.Z` 与 `sha-xxxxxxx`。
+- `release-images`（`.github/workflows/docker-build.yml`）依次执行 `verify`（版本、前后端测试、前端构建）→ `prep` → `smoke` → `publish` → `promote-latest` → `release`。`smoke` 在 Actions 运行器上构建候选镜像并运行 `scripts/ci_smoke_image.sh`。后端用隔离 SQLite 启动，`/health` 的 `version` 必须等于 `VERSION`、`git_sha` 必须等于构建提交。前端首页和 `/timeline` 必须返回 200。两者都核对 OCI 版本标签。冒烟通过后才推送不可变标签 `X.Y.Z` 与 `sha-xxxxxxx`。
 - `latest` 只是便捷指针，在冒烟和发布都成功后才移动；生产不以 `latest` 为准。普通 `master` push 不会移动 `latest`。`promote-latest.yml` 只用于手动把已有稳定版本重新指向 `latest`，不重新构建。
 - 所有工作流顶层权限为 `contents: read`，只有推送 GHCR 的 job 才拿 `packages: write`，创建 Release 的 job 才拿 `contents: write`；每个 job 都设置了 `timeout-minutes`。第三方 Actions 目前仍按大版本标签引用，尚未固定到 commit SHA。
 
@@ -96,7 +98,7 @@ LOVE_BOOK_SSH_HOSTS=cn-ts3,cn
 3. 经用户明确授权后创建并推送 `vX.Y.Z` annotated tag，等待 GitHub Actions `release-images` 成功（冒烟通过后才有 `X.Y.Z` 镜像）。
 4. `python scripts/deploy_host.py check --host cn-ts3` 与 `status`。
 5. `python scripts/deploy_host.py update --host cn --dry-run` 核对远程命令。
-6. 再次获得授权后 `python scripts/deploy_host.py update --host cn --yes`。
+6. 当次用户请求已明确授权生产更新时执行 `python scripts/deploy_host.py update --host cn --yes`，再核对两个容器及公网版本和 Git SHA。
 
 `update --yes` 在远端执行 `LOVE_BOOK_IMAGE_TAG='X.Y.Z' bash /home/ts3/love-book/update.sh`（`X.Y.Z` 取自本地 `VERSION`），结束后轮询 `/api/health`，`version` 与 `VERSION` 不一致即以非零退出。
 
