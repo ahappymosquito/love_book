@@ -1,4 +1,4 @@
-"""验证一页一事、月历随对开翻走、桌面滚轮和手机手势，并检查语录换行后的布局与日期跳转。"""
+"""验证一页一事、正文利用剩余页高、图文与页脚不重叠、月历跳转、桌面滚轮和手机手势。"""
 
 import json
 from urllib.parse import urlsplit
@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:3314"
-SIZES = [(407, 885), (430, 932), (375, 667), (360, 640), (768, 1024), (1440, 900)]
+SIZES = [(592, 900), (407, 885), (430, 932), (375, 667), (360, 640), (768, 1024), (1440, 900)]
 LONG_QUOTE = "傍晚散步的时候，风吹落了树上的最后几片叶子。回家的路上，我们约好明天再走一次。"
 EVENTS = [
     {
@@ -14,14 +14,14 @@ EVENTS = [
         "pair_id": 1,
         "creator_id": 1,
         "title": "周末的散步" * (8 if i == 2 else 1),
-        "description": "走到路灯亮起来。" * (18 if i == 2 else 1),
+        "description": "走到路灯亮起来。" * {2: 18, 3: 200}.get(i, 1) if i < 5 else None,
         "created_at": f"2026-11-{30 - i // 3:02}T{12 - i:02}:00:00Z",
         "event_kind": "offline_meeting" if i == 2 else "memory",
         "visibility_mode": "public",
         "meeting_session_id": 1 if i == 2 else None,
         "meeting_session": {"id": 1, "title": "秋天的第一次散步"} if i == 2 else None,
-        "image_count": 1 if i == 2 else 0,
-        "preview_image": {"id": 7} if i == 2 else None,
+        "image_count": 1 if i in (2, 4, 6) else 0,
+        "preview_image": {"id": 7} if i in (2, 4, 6) else None,
         "submission_state": {"unlocked": True},
     }
     for i in range(1, 7)
@@ -71,6 +71,41 @@ def inspect_sheet(page):
         entries: entries.map(a => Number(a.pathname.split('/').pop())),
       };
     }""")
+
+
+def check_reading_space(page):
+    """有正文时按整行利用书页。卡片撑高却仍只显示三行也应失败。"""
+    sizes = page.locator(".book-day .scrapbook-entry").evaluate_all("""cards => cards.map(card => {
+      const slot = card.closest('.journal-sheet-slot').getBoundingClientRect();
+      const copy = card.querySelector('p');
+      const text = copy.getBoundingClientRect();
+      const footer = card.querySelector('.pill').getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(copy).lineHeight);
+      const photo = card.querySelector('figure')?.getBoundingClientRect();
+      const frame = copy.parentElement.getBoundingClientRect();
+      return {
+        free: slot.bottom - card.getBoundingClientRect().bottom,
+        lines: Math.round(Math.min(text.height, frame.bottom - text.top, footer.top - text.top) / line),
+        more: card.innerText.includes('阅读全文'),
+        photoBottom: photo ? photo.bottom - Math.min(frame.bottom, footer.top) : null,
+        photoWidth: photo?.width,
+        contentHeight: frame.height,
+        footerBottom: footer.bottom - slot.bottom,
+        id: Number(card.pathname.split('/').pop()),
+      };
+    })""")
+    for size in sizes:
+        assert -1 <= size["free"] <= 24 and size["footerBottom"] <= 1, size
+        if size["photoBottom"] is not None:
+            assert size["photoBottom"] <= 1, size
+        if size["id"] == 3:
+            assert size["more"], size
+        if size["id"] in (4, 6) and size["contentHeight"] > 230:
+            assert size["photoWidth"] > 120, size
+        if size["id"] == 5:
+            assert size["lines"] >= 1 and not size["more"], size
+        if size["id"] in (2, 3) and page.viewport_size["height"] >= 880:
+            assert size["lines"] > 3, size
 
 
 def check_gestures(page):
@@ -153,6 +188,7 @@ def check(page):
         state = inspect_sheet(page)
         assert state["overflow"] == [0, 0] and not state["covered"] and not state["clipped"], state
         assert state["entries"] == entries, state
+        check_reading_space(page)
         if index:
             assert page.locator(".book-calendar").count() == 0
         assert page.locator("article.journal-leaf").evaluate_all(

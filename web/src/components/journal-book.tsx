@@ -1,7 +1,7 @@
 "use client";
 
 // 首页手账：一页一件小事，记住上次月份，支持 ?month=YYYY-MM。触屏横滑、桌面滚轮、方向键和按钮按页翻阅。
-// 手机首条与月历共页，空间不足则用日期旁的月历按钮。桌面首个对开为月历和第一件小事，之后两页都展示小事。
+// 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
 // 纸页绕书脊翻动，减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
 
 import Link from "next/link";
@@ -16,6 +16,7 @@ import { TimelineEntry } from "@/components/timeline-entry";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { EventImagePreview } from "@/components/event-image-preview";
 import { cn } from "@/lib/cn";
+import { isGiftEvent } from "@/lib/gift-state";
 import { shanghaiDateKey, shanghaiMonthKey } from "@/lib/dates";
 import { cardTilt, paperPatternFor } from "@/lib/gift-scrapbook";
 import {
@@ -919,31 +920,39 @@ function SheetPage({
   const slotRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const entryRef = useRef<HTMLDivElement>(null);
+  const reading = sheet && !isGiftEvent(sheet.event);
   const [compact, setCompact] = useState(false);
 
-  // 只观察手机首页上的真实内容。月历收起时仍可量高，不改变页码或预渲染其他小事。
+  // 日记会填满余高，用正文自然高度和页头、状态栏的预留量判定，避免按填充后的卡高反复开合月历。
   useLayoutEffect(() => {
     const slot = slotRef.current;
     const head = headRef.current;
     const entry = entryRef.current;
     if (!slot || !head || !entry) return;
-    const fit = () => setCompact(head.offsetHeight + entry.offsetHeight + 2 > slot.clientHeight);
+    const copy = entry.querySelector<HTMLElement>(".book-story p");
+    const fit = () => {
+      const required = copy
+        ? Math.max(360, 250 + copy.offsetHeight + (sheet?.event.preview_image ? 160 : 0))
+        : entry.offsetHeight;
+      setCompact(head.offsetHeight + required + 2 > slot.clientHeight);
+    };
     fit();
     const observer = new ResizeObserver(fit);
     for (const element of [slot, head, entry]) observer.observe(element);
+    if (copy) observer.observe(copy);
     return () => observer.disconnect();
   }, [calendar?.today, sheet]);
 
   return (
     <div className="journal-leaf-body journal-sheet">
-      <div ref={slotRef} className="journal-sheet-slot">
+      <div ref={slotRef} className={cn("journal-sheet-slot", reading && "flex flex-col")}>
         {calendar && (
-          <div ref={headRef} className={cn("pb-4", compact && "invisible absolute inset-x-0 top-0")} inert={compact}>
+          <div ref={headRef} className={cn("shrink-0 pb-4", compact && "invisible absolute inset-x-0 top-0")} inert={compact}>
             <FirstPageHead month={month} {...calendar} />
           </div>
         )}
         {sheet ? (
-          <div ref={entryRef} data-book-day={sheet.day.dateKey} className="book-day">
+          <div ref={entryRef} data-book-day={sheet.day.dateKey} className={cn("book-day", reading && "book-reading")}>
             <div className="book-day-stamp">
               <span className="scrapbook-hand text-[1.7rem] font-semibold leading-none text-ink">{sheet.day.day}</span>
               <span className="font-sc text-xs text-ink-muted">
@@ -953,7 +962,7 @@ function SheetPage({
               <span className="book-day-rule" aria-hidden="true" />
               {calendar && compact && <CompactCalendar month={month} calendar={calendar} />}
             </div>
-            <div className="mt-3">
+            <div className={cn("mt-3", reading && "book-reading-space")}>
               <TimelineEntry event={sheet.event} onChanged={onChanged} />
             </div>
           </div>
