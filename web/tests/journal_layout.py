@@ -1,4 +1,4 @@
-"""无界面验证首页手账的视口、点击命中、翻页和日期跳转。所有业务请求均使用合成数据。"""
+"""无界面验证手账的动态语录高度、视口、点击命中、翻页和日期跳转。业务请求均使用合成数据。"""
 
 import json
 import re
@@ -8,6 +8,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = "http://127.0.0.1:3314"
 SIZES = [(407, 885), (430, 932), (375, 667), (360, 640), (768, 1024), (1440, 900)]
+LONG_QUOTE = "傍晚散步的时候，风吹落了树上的最后几片叶子。回家的路上，我们约好明天再走一次。"
 EVENTS = [
     {
         "id": i,
@@ -43,7 +44,7 @@ def mock(route):
         "/events": EVENTS,
         "/meeting-sessions": [],
         "/auth/anniversary": {"message": "一起走过秋天。", "days_together": 365},
-        "/quotes/sample": {"items": ["一起走过冬天。"]},
+        "/quotes/sample": {"items": [LONG_QUOTE]},
         "/cycles/dashboard": {"logs": [], "stats": {}},
     }
     if path not in data:
@@ -105,6 +106,9 @@ def check(page):
     pager = page.locator(".journal-pager")
     page.mouse.move(200, 360)
     page.mouse.wheel(20, 160)
+    page.wait_for_timeout(300)
+    page.locator(".timeline-quote-button").click()
+    page.locator(".timeline-quote-button .sr-only").filter(has_text=LONG_QUOTE).wait_for(state="attached")
     page.wait_for_timeout(300)
     match = re.search(r"第 1 / (\d+) 页", pager.inner_text())
     assert match, pager.inner_text()

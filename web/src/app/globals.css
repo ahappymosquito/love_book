@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   手账按剩余视口空间和书页实际高度排版；底栏选中镜片不叠加 backdrop-filter；--lb-header-clearance / --lb-nav-clearance 统一顶部栏与底边栏避让。 */
+   手账随语录换行和视口高度重排，短屏优先压缩纸页留白；底栏选中镜片不叠加 backdrop-filter；--lb-header-clearance / --lb-nav-clearance 统一顶部栏与底边栏避让。 */
 
 @tailwind base;
 @tailwind components;
@@ -1496,7 +1496,7 @@
 
 .journal-book-stage {
   container: book-stage / size;
-  min-height: 18rem;
+  min-height: 16.5rem;
   position: relative;
   padding-inline: 0.375rem;
   perspective: 2400px;
@@ -1737,6 +1737,13 @@
   .scrapbook-card .pill { padding: 0.25rem 0.5rem; }
 }
 
+/* 短屏切换到多行话语时，保留六行日期的点击区域，先收紧纸页上下边距。 */
+@container book-stage (max-height: 18rem) {
+  .journal-leaf .journal-leaf-body { padding-block: 0.375rem; }
+  .journal-leaf .book-calendar { margin-top: 0.25rem; }
+  .journal-leaf .scrapbook-card { padding-block: 0.5rem; }
+}
+
 @media (max-width: 375px) {
   .timeline-book-view .segmented-control-item { min-width: 0; padding-inline: 0.5rem; }
   .timeline-book-view .page-toolbar [aria-haspopup="dialog"] { min-width: 0; padding-inline: 0.25rem; }
@@ -1747,7 +1754,7 @@
 @media (max-height: 47rem) {
   .timeline-book-view main { padding-top: 0.25rem; }
   .timeline-book-view .timeline-quote-panel { padding-block: 0.375rem; margin-bottom: 0.375rem; }
-  .timeline-book-view .timeline-quote-button { font-size: 1rem; }
+  .timeline-book-view .timeline-quote-button { font-size: 1rem; line-height: 1.35; }
   .timeline-book-view .page-toolbar { margin-bottom: 0.5rem; }
   .journal-pager { margin-top: 0.25rem; }
 }
