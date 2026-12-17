@@ -1,10 +1,10 @@
 "use client";
 
-// Opt-in system notifications from settings, including device-specific troubleshooting and a personal delivery test.
+// Manage automatic reminders, explicit opt-out, device permission and a private delivery test.
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { apiRequest } from "@/lib/api";
-import { pushOwner, pushSupported, savePush, stopPush } from "@/lib/push";
+import { disablePush, enablePush, preparePush, pushOwner, pushSupported, restorePush } from "@/lib/push";
 import { useAppStore } from "@/lib/store";
 
 export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) {
@@ -14,21 +14,19 @@ export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) 
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
-  const [setup, setSetup] = useState<{ registration: ServiceWorkerRegistration; key: string }>();
+  const [setup, setSetup] = useState<Awaited<ReturnType<typeof preparePush>>>();
   const supported = pushSupported() && !needsHomeScreen && !memoryOnly;
 
   useEffect(() => {
     if (!supported || !token || !userId) return;
     let alive = true;
-    async function prepare() {
+    async function prepare(userId: number, token: string) {
       try {
-        const [registration, data] = await Promise.all([
-          navigator.serviceWorker.ready,
-          apiRequest<{ public_key: string }>("/push/key", { silent: true }),
-        ]);
-        const existing = await registration.pushManager.getSubscription();
+        await restorePush(userId, token).catch(() => undefined);
+        const prepared = await preparePush();
+        const existing = await prepared.registration.pushManager.getSubscription();
         if (!alive) return;
-        setSetup({ registration, key: data.public_key });
+        setSetup(prepared);
         setActive(!!existing && pushOwner() === String(userId) && Notification.permission === "granted");
       } catch {
         if (alive) setMessage("提醒暂时不可用，请稍后重新打开设置。");
@@ -39,7 +37,7 @@ export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) 
     const timeout = setTimeout(() => {
       if (alive) setMessage("提醒服务尚未就绪，请联网后重新打开设置。");
     }, 12000);
-    void prepare().finally(() => clearTimeout(timeout));
+    void prepare(userId, token).finally(() => clearTimeout(timeout));
     return () => { alive = false; clearTimeout(timeout); };
   }, [supported, token, userId]);
 
@@ -55,18 +53,11 @@ export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) 
         await apiRequest("/push/test", { method: "POST", silent: true, json: { endpoint: subscription.endpoint } });
         setMessage("已交给推送服务，请查看本机通知。");
       } else if (active) {
-        await stopPush(token);
+        await disablePush(userId, token);
         setActive(false);
       } else {
-        // Safari requires a direct user gesture. Prepare the server key before showing the button.
-        const subscription = await manager.subscribe({ userVisibleOnly: true, applicationServerKey: setup.key });
-        try {
-          await savePush(subscription, userId, token);
-          setActive(true);
-        } catch (error) {
-          await subscription.unsubscribe();
-          throw error;
-        }
+        await enablePush(setup, userId, token);
+        setActive(true);
       }
     } catch {
       setMessage(Notification.permission === "denied" ? "请在系统或浏览器设置中允许 Love Book 发送通知。"

@@ -1,15 +1,16 @@
 "use client";
 
-// Capture installation, synchronize opt-in notifications and refresh only an idle, persisted home screen.
+// Capture installation, offer first-use authorization and restore device notifications and refresh only an idle, persisted home screen.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookHeart, Download, Share } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { installPlatform, isStandalone, latestBuild, safeToUpgrade, type InstallPlatform } from "@/lib/pwa";
 import { readLocal } from "@/lib/browser-storage";
 import { TOKEN_KEY, useAppStore } from "@/lib/store";
 import { ConfirmDialog } from "./confirm-dialog";
 import { PushSettings } from "./push-settings";
-import { pushOwner, restorePush, stopPush } from "@/lib/push";
+import { disablePush, enablePush, preparePush, pushDisabled, pushOwner, pushSupported, restorePush, stopPush } from "@/lib/push";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -36,13 +37,50 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<"idle" | "checking" | "current" | "available" | "offline">("idle");
   const lastInput = useRef(Date.now());
   const checking = useRef(false);
+  const promptedUser = useRef<number | null>(null);
   const memoryOnly = useAppStore((s) => s.memoryOnly);
+  const pathname = usePathname();
   const userId = useAppStore((s) => s.me?.user.id);
   const token = useAppStore((s) => s.token);
 
+  const canPush = process.env.NODE_ENV === "production" && !!device?.secure && !memoryOnly &&
+    (device.platform !== "ios" || device.standalone);
+
   useEffect(() => {
-    if (userId && token && !memoryOnly) void restorePush(userId, token).catch(() => undefined);
-  }, [userId, token, memoryOnly]);
+    if (!canPush || !userId || !token || !pushSupported()) return;
+    const sync = () => {
+      if (document.visibilityState === "visible") void restorePush(userId, token).catch(() => undefined);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [canPush, userId, token]);
+
+  useEffect(() => {
+    if (!canPush || pathname !== "/timeline" || !userId || promptedUser.current === userId || !token || !pushSupported() ||
+        Notification.permission !== "default" || pushDisabled(userId)) return;
+    let alive = true;
+    const id = "device-alerts";
+    void preparePush().then((setup) => {
+      if (!alive || Notification.permission !== "default" || pushDisabled(userId)) return;
+      promptedUser.current = userId;
+      toast("有新留言和礼物时，提醒你一下？", {
+        id, duration: 15000, description: "锁屏通知不会显示正文。",
+        action: {
+          label: "开启提醒",
+          onClick: () => {
+            void enablePush(setup, userId, token).then(() => toast.success("本机消息提醒已开启"))
+              .catch(() => toast.info("未能开启提醒，可在设置中重试。"));
+          },
+        },
+        cancel: {
+          label: "不用了",
+          onClick: () => void disablePush(userId, token).catch(() => undefined),
+        },
+      });
+    }).catch(() => undefined);
+    return () => { alive = false; toast.dismiss(id); };
+  }, [canPush, pathname, token, userId]);
 
   useEffect(() => useAppStore.subscribe((current, previous) => {
     if (previous.token && !current.token && pushOwner()) {

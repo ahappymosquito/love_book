@@ -2,11 +2,11 @@
 
 // 首页手账：一页一件小事，记住上次月份，支持 ?month=YYYY-MM。触屏横滑、桌面滚轮、方向键和按钮按页翻阅。
 // 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
-// 纸页绕书脊翻动，减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
+// 手机横拖跟手露出相邻页，按钮和桌面绕书脊翻动，减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
 import type { PanInfo, Variants } from "framer-motion";
 import { BookOpen, CalendarDays, CalendarHeart, ChevronDown, ChevronLeft, ChevronRight, Plus, Undo2 } from "lucide-react";
@@ -370,11 +370,15 @@ function BookLeaf({
   side,
   direction,
   pattern,
+  tracking = false,
+  offset = 0,
   children,
 }: {
   side: LeafSide;
   direction: Direction;
   pattern: string;
+  tracking?: boolean;
+  offset?: number;
   children: ReactNode;
 }) {
   const reducedMotion = useReducedMotion() ?? false;
@@ -385,11 +389,13 @@ function BookLeaf({
     <motion.article
       custom={direction}
       variants={variants}
-      initial="enter"
+      initial={tracking ? false : "enter"}
       animate="center"
-      exit="exit"
+      exit={tracking ? undefined : "exit"}
+      inert={offset !== 0}
+      aria-hidden={offset !== 0 || undefined}
       className={cn("journal-leaf", `journal-leaf-${side}`, `scrapbook-paper-${pattern}`)}
-      style={{ transformOrigin: side === "left" ? "right center" : "left center" }}
+      style={{ left: offset ? `${offset * 100}%` : undefined, transformOrigin: side === "left" ? "right center" : "left center" }}
     >
       {children}
       <motion.span custom={direction} variants={shade} className={cn("journal-leaf-shade", `journal-leaf-shade-${side}`)} aria-hidden="true" />
@@ -434,9 +440,11 @@ export function JournalBook({
   const { month, direction, index, months } = book;
   const stageRef = useRef<HTMLDivElement | null>(null);
   const finePointer = useMediaQuery("(any-pointer: fine)");
-  const tilt = useMotionValue(0);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const settling = useRef<Animation | null>(null);
+  const [preview, setPreview] = useState<Direction | null>(null);
   const shift = useMotionValue(0);
-  const panRef = useRef<{ width: number } | null>(null);
+  const panRef = useRef<{ width: number; x: number } | null>(null);
   const suppressClickRef = useRef(false);
   const wheelTurn = useMemo(createWheelTurn, []);
   const [showHint, dismissHint] = useSwipeHint();
@@ -491,47 +499,74 @@ export function JournalBook({
     return () => window.clearTimeout(timer);
   }, [flashKey]);
 
-  function settleDrag() {
-    const spring = reducedMotion ? MOTION_TRANSITIONS.reduced : { type: "spring" as const, stiffness: 340, damping: 32 };
-    void animate(tilt, 0, spring);
-    void animate(shift, 0, spring);
-  }
-
   const canTurnPrev = page > 0 || book.hasPrev;
   const canTurnNext = page < pageCount - 1 || book.hasNext;
+  const leafKey = `${month.key}:${page}`;
+
+  // Keep the incoming sheet mounted. Reset the track before paint, in the same commit as the page change.
+  const resetTrack = useCallback(() => {
+    settling.current?.cancel();
+    settling.current = null;
+    if (trackRef.current) trackRef.current.style.transform = "";
+    panRef.current = null;
+  }, []);
+
+  useLayoutEffect(() => {
+    setPreview(null);
+    return resetTrack;
+  }, [leafKey, spread, resetTrack]);
 
   function handlePanStart(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
-    const pointerType = "pointerType" in event ? event.pointerType : "touch";
-    if (pointerType !== "touch" || Math.abs(info.offset.x) <= Math.abs(info.offset.y)) {
-      panRef.current = null;
-      return;
-    }
-    panRef.current = { width: stageRef.current?.offsetWidth ?? 360 };
+    if (settling.current || !("pointerType" in event) || event.pointerType !== "touch") return;
+    if (Math.abs(info.offset.x) <= Math.abs(info.offset.y)) return;
+    panRef.current = { width: trackRef.current?.offsetWidth ?? 360, x: 0 };
   }
 
   function handlePan(_event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     const pan = panRef.current;
     if (!pan) return;
-    const offset = info.offset.x;
-    if (Math.abs(offset) > 8) suppressClickRef.current = true;
-    const canTurn = offset < 0 ? canTurnNext : canTurnPrev;
-    const effective = canTurn ? offset : offset * 0.22;
+    const { x, y } = info.offset;
+    if (Math.abs(x) > 8) suppressClickRef.current = true;
+    const canTurn = x < 0 ? canTurnNext : canTurnPrev;
     if (reducedMotion) return;
     if (spread) {
-      shift.set(Math.max(-48, Math.min(48, effective * 0.25)));
+      shift.set(Math.max(-48, Math.min(48, x * (canTurn ? 0.25 : 0.055))));
       return;
     }
-    tilt.set(effective < 0 ? Math.max(-22, (effective / pan.width) * 30) : 0);
-    shift.set(effective > 0 ? Math.min(52, effective * 0.3) : effective * 0.05);
+    const distance = Math.abs(x) > Math.abs(y) ? x : 0;
+    pan.x = canTurn ? Math.max(-pan.width, Math.min(pan.width, distance)) : 40 * Math.tanh(distance / 180);
+    setPreview(canTurn && distance ? (x < 0 ? 1 : -1) : null);
+    if (trackRef.current) trackRef.current.style.transform = `translate3d(${pan.x}px,0,0)`;
   }
 
   function handlePanEnd(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     const pan = panRef.current;
     panRef.current = null;
-    settleDrag();
-    if (!pan || event.type.endsWith("cancel")) return;
-    const dir = swipeDirection(info.offset.x, info.offset.y, info.velocity.x);
-    if (dir && turn(dir)) dismissHint();
+    if (!pan) return;
+    const dir = event.type.endsWith("cancel") ? null : swipeDirection(info.offset.x, info.offset.y, info.velocity.x);
+    const track = trackRef.current;
+    if (!track || reducedMotion || spread) {
+      if (spread) void animate(shift, 0, { type: "spring", stiffness: 340, damping: 32 });
+      if (dir && turn(dir)) dismissHint();
+      return;
+    }
+    const commit = dir && (dir === 1 ? canTurnNext : canTurnPrev) && pan.x * dir < 0 ? dir : null;
+    const target = commit ? -commit * pan.width : 0;
+    const remaining = Math.abs(target - pan.x);
+    const animation = track.animate([
+      { transform: `translate3d(${pan.x}px,0,0)` },
+      { transform: `translate3d(${target}px,0,0)` },
+    ], {
+      duration: Math.min(210, remaining / Math.max(1.35, Math.abs(info.velocity.x) / 1000)),
+      easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards",
+    });
+    settling.current = animation;
+    animation.onfinish = () => {
+      if (settling.current !== animation) return;
+      setPreview(null);
+      if (commit && turn(commit)) dismissHint();
+      else resetTrack();
+    };
   }
 
   function handleClickCapture(event: ReactMouseEvent) {
@@ -554,19 +589,39 @@ export function JournalBook({
 
   const prevMonth = book.hasPrev ? months[index - 1] : null;
   const nextMonth = book.hasNext ? months[index + 1] : null;
-  const leafKey = `${month.key}:${page}`;
   const entriesProps = { month, onChanged, onCreate, isCurrent: month.key === book.currentMonth };
   const pair = spreadSheets(page);
   const totalPages = lastSheet + (spread ? 2 : 1);
   const firstPage = spread ? page * 2 + 1 : page + 1;
   const pageLabel = spread && firstPage < totalPages ? `${firstPage}–${firstPage + 1}` : String(firstPage);
 
+  function singleLeaf(offset: Direction | 0) {
+    let targetMonth = month;
+    let targetSheets = sheets;
+    let position = page + offset;
+    if (position < 0 || position >= pageCount) {
+      const adjacent = offset < 0 ? prevMonth : nextMonth;
+      if (!adjacent) return null;
+      targetMonth = adjacent;
+      targetSheets = entrySheets(adjacent.days);
+      position = offset < 0 ? Math.max(0, targetSheets.length - 1) : 0;
+    }
+    return (
+      <BookLeaf key={`${targetMonth.key}:${position}`} side="single" direction={direction}
+        pattern={paperPatternFor(targetMonth.key)} tracking={preview !== null} offset={offset}>
+        <SheetPage sheet={targetSheets[position]} sheetIndex={position} pageNumber={position + 1}
+          align="right" calendar={position === 0 ? { today, onPickDay: jumpToDay } : undefined}
+          month={targetMonth} isCurrent={targetMonth.key === book.currentMonth}
+          onChanged={onChanged} onCreate={onCreate} />
+      </BookLeaf>
+    );
+  }
+
   return (
     <section className="journal-book" aria-roledescription="手账本" aria-label={`${month.year} 年 ${month.month} 月，第 ${pageLabel} 页`}>
       <motion.div
         ref={stageRef}
         className={cn("journal-book-stage", spread && "is-spread", canTurnPrev && "has-prev", canTurnNext && "has-next")}
-        style={{ touchAction: "pan-y" } as CSSProperties}
         onPanStart={handlePanStart}
         onPan={handlePan}
         onPanEnd={handlePanEnd}
@@ -578,7 +633,7 @@ export function JournalBook({
         animate={{ opacity: 1, y: 0 }}
         transition={reducedMotion ? MOTION_TRANSITIONS.reduced : MOTION_TRANSITIONS.emphasis}
       >
-        <motion.div className="journal-book-lift" style={{ rotateY: tilt, x: shift }}>
+        <motion.div className="journal-book-lift" style={{ x: shift }}>
           {spread ? (
             <div className="journal-book-spread">
               <div className="journal-book-column">
@@ -602,18 +657,10 @@ export function JournalBook({
               </div>
             </div>
           ) : (
-            <div className="journal-book-column journal-book-column-single">
+            <div ref={trackRef} className="journal-book-column journal-book-column-single">
               <AnimatePresence initial={false} custom={direction}>
-                <BookLeaf key={leafKey} side="single" direction={direction} pattern={pattern}>
-                  <SheetPage
-                    sheet={sheets[page]}
-                    sheetIndex={page}
-                    pageNumber={page + 1}
-                    align="right"
-                    calendar={page === 0 ? { today, onPickDay: jumpToDay } : undefined}
-                    {...entriesProps}
-                  />
-                </BookLeaf>
+                {singleLeaf(0)}
+                {preview && singleLeaf(preview)}
               </AnimatePresence>
             </div>
           )}

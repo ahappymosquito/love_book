@@ -1,4 +1,4 @@
-"""验证一页一事、正文利用剩余页高、图文与页脚不重叠、月历跳转、桌面滚轮和手机手势。"""
+"""验证一页一事、正文利用剩余页高、图文与页脚不重叠、月历跳转、桌面滚轮、手机跟手位移、回弹与跨月翻页。"""
 
 import json
 from urllib.parse import urlsplit
@@ -129,6 +129,85 @@ def check_gestures(page):
     session.detach()
 
 
+def check_touch_track(page):
+    """Check the actual painted positions with the finger still down, then release or cancel."""
+    page.emulate_media(reduced_motion="no-preference")
+    # Framer Motion reads the reduced-motion preference when the component mounts.
+    page.reload(wait_until="domcontentloaded", timeout=10000)
+    page.locator(".journal-pager").wait_for()
+    page.wait_for_timeout(650)
+    session = page.context.new_cdp_session(page)
+    stage = page.locator(".journal-book-stage")
+    assert stage.evaluate("el => getComputedStyle(el).touchAction") == "pinch-zoom"
+    assert page.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorY") == "none"
+    leaf = page.locator(".journal-leaf-single:not([aria-hidden=true])")
+    origin = leaf.bounding_box()
+    y = round(origin["y"] + origin["height"] * .55)
+
+    def touch(kind, x=None, dy=0):
+        session.send("Input.dispatchTouchEvent", {
+            "type": "touch" + kind,
+            "touchPoints": [] if x is None else [{"x": x, "y": y + dy}],
+        })
+        page.wait_for_timeout(70 if x is not None else 360)
+
+    def drag(distance, expected_neighbor):
+        start = 310 if distance < 0 else 76
+        touch("Start", start)
+        touch("Move", start + distance // 2)
+        touch("Move", start + distance)
+        current = leaf.bounding_box()
+        assert abs(current["x"] - origin["x"] - distance) < 2, (distance, current, origin)
+        neighbor = page.locator(".journal-leaf-single[aria-hidden=true]")
+        assert neighbor.locator(f'a[href="/timeline/{expected_neighbor}"]').count() >= 1
+        expected_x = current["x"] + current["width"] * (1 if distance < 0 else -1)
+        assert abs(neighbor.bounding_box()["x"] - expected_x) < 2
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+    def settled(event_id):
+        state = inspect_sheet(page)
+        assert state["entries"] == [event_id] and state["overflow"] == [0, 0], state
+        assert abs(leaf.bounding_box()["x"] - origin["x"]) < 1
+        assert page.evaluate("window.scrollY") == 0
+
+    try:
+        touch("Start", 200)
+        touch("Move", 201, 90)
+        assert abs(leaf.bounding_box()["y"] - origin["y"]) < 1
+        touch("End")
+        settled(1)
+        drag(-18, 2)
+        touch("End")
+        settled(1)
+        drag(-130, 2)
+        touch("Cancel")
+        settled(1)
+        drag(-160, 2)
+        touch("End")
+        settled(2)
+        drag(135, 1)
+        touch("End")
+        settled(1)
+        drag(136, 7)
+        touch("End")
+        settled(7)
+        touch("Start", 76)
+        touch("Move", 216)
+        assert 0 < leaf.bounding_box()["x"] - origin["x"] < 40
+        touch("End")
+        settled(7)
+        drag(-140, 1)
+        touch("End")
+        settled(1)
+        print(page.viewport_size, "touch tracking, cancel, rebound and month boundaries OK", flush=True)
+    finally:
+        session.detach()
+        page.emulate_media(reduced_motion="reduce")
+        page.reload(wait_until="domcontentloaded", timeout=10000)
+        page.locator(".journal-pager").wait_for()
+        page.wait_for_timeout(300)
+
+
 def check_wheel(page):
     """PC 下滚翻到第 2、3 件，上滚翻回月历，触控板惯性不能连续跳页。"""
     page.mouse.move(200, 360)
@@ -179,8 +258,9 @@ def check(page):
     page.locator(".timeline-quote-button .sr-only").filter(has_text=LONG_QUOTE).wait_for(state="attached")
     page.wait_for_timeout(300)
     expected = [[1], [2, 3], [4, 5], [6]] if width >= 1024 else [[i] for i in range(1, 7)]
-    if width == 407:
+    if width in (407, 430):
         check_gestures(page)
+        check_touch_track(page)
     for index, entries in enumerate(expected):
         if index:
             pager.get_by_text("下一页").click()

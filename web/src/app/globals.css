@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
+   手机手账抑制纵向回弹，横向跟手预览相邻页。每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
 
 @tailwind base;
 @tailwind components;
@@ -1488,6 +1488,22 @@
 }
 
 .timeline-book-view { height: 100dvh; }
+
+@media (any-pointer: coarse) {
+  html:has(.timeline-book-view),
+  body:has(.timeline-book-view),
+  body > div:has(.timeline-book-view),
+  .timeline-book-view {
+    overscroll-behavior-y: none;
+  }
+
+  .journal-book-stage {
+    touch-action: pinch-zoom;
+    -webkit-tap-highlight-color: transparent;
+    overflow: clip;
+    overflow-clip-margin: 3px;
+  }
+}
 
 .timeline-book-view main {
   padding-block: 0.75rem var(--lb-book-chrome);
