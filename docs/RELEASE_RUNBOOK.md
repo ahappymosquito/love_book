@@ -49,7 +49,7 @@ git ls-remote origin refs/heads/master "refs/tags/$tag^{}"
 gh run list --commit $sha --json databaseId,workflowName,headBranch,status,conclusion,url
 ```
 
-核对远程分支和解引用后的标签都指向 `$sha`。分别跟踪该提交的 `ci` 和该标签的 `release-images`，例如 `gh run view <运行编号> --json headSha,status,conclusion,jobs`。确认两者成功、两套镜像冒烟及推送成功，并用 `gh release view $tag --json tagName,url,isDraft,isPrerelease` 核对正式发布。仅有分支 CI 成功时不能部署新镜像。
+核对远程分支和解引用后的标签都指向 `$sha`。分别跟踪该提交的 `ci` 和该标签的 `release-images`，例如 `gh run view <运行编号> --json headBranch,headSha,status,conclusion,jobs`。后者必须对应 `$tag`，同提交的 `master` 镜像演练只检查构建、冒烟和归档恢复。确认两套镜像的 publish 任务均成功，记录任务汇总里的摘要，并用 `gh release view $tag --json tagName,url,isDraft,isPrerelease` 核对正式发布。仅有分支 CI 或演练成功时不能部署新镜像。
 
 本机无 Docker 引擎时，由 Actions 在推送镜像前运行候选容器。遇到网络等暂态故障，先查看失败步骤，确认提交和版本不变后可用 `gh run rerun <运行编号> --failed`。若需要改代码，走新版本，禁止移动已发布标签。
 

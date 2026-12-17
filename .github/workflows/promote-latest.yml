@@ -1,4 +1,4 @@
-# Repair the convenience latest pointer from an existing immutable Love Book release without rebuilding.
+# Serialize manual latest repairs with automatic promotions and reuse existing release images.
 # Source X.Y.Z images only exist after release-images smoke-tested them; production pins X.Y.Z, not latest.
 name: promote-existing-release
 
@@ -20,6 +20,7 @@ env:
 
 jobs:
   promote:
+    concurrency: love-book-promote-latest
     name: promote existing stable release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -36,8 +37,8 @@ jobs:
           [[ "${VERSION}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           gh release view "v${VERSION}" --repo "${GITHUB_REPOSITORY}" >/dev/null
 
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}

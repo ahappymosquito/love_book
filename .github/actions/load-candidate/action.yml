@@ -1,0 +1,22 @@
+# Restore the tested Docker image for both rehearsal and release without rebuilding.
+name: Load candidate
+description: Check the restored image ID against the ID captured after smoke testing
+inputs:
+  component:
+    description: backend or frontend
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8
+      with:
+        name: candidate-${{ inputs.component }}
+        path: ${{ runner.temp }}/candidate
+    - shell: bash
+      env:
+        COMPONENT: ${{ inputs.component }}
+      run: |
+        cd "$RUNNER_TEMP/candidate"
+        docker load --input image.tar.gz
+        actual=$(docker image inspect --format '{{.Id}}' "love-book-$COMPONENT:candidate")
+        [[ "$actual" == "$(cat image.id)" ]] || { echo "Restored image ID mismatch" >&2; exit 1; }

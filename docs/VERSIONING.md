@@ -16,7 +16,9 @@
 3. 运行 `python scripts/version.py check`、后端测试和前端构建。
 4. 合并代码，但不为每个提交递增应用版本。
 
-普通 push 和 pull request 由 `ci.yml` 验证版本、锁定依赖、前后端单元测试和前端生产构建，不会发布镜像。完整操作和发布证据见[发布操作清单](RELEASE_RUNBOOK.md)。
+普通分支 push 和 pull request 由 `ci.yml` 并行执行后端版本检查与测试、前端测试与生产构建。同一分支或 PR 的新运行会取消过期检查。Poetry 下载包、npm 和 Next.js 编译缓存用于提速，每次仍按锁文件安装。
+
+当 `master` 更新镜像工作流、Dockerfile、Docker 忽略文件、冒烟脚本或镜像加载动作时，`release-images` 额外执行只读演练。它在独立任务中重新加载两个镜像并再次冒烟，不登录 GHCR。演练成功不能作为正式发布凭据。完整操作见[发布操作清单](RELEASE_RUNBOOK.md)。
 
 ## 准备发布
 
@@ -37,7 +39,12 @@ git commit -m "chore: release 0.15.0"
 git tag -a v0.15.0 -m "Love Book 0.15.0"
 ```
 
-只有明确推送 `vX.Y.Z` 标签才会触发 GHCR 镜像发布。工作流 `release-images` 拒绝与 `VERSION` 不一致的标签，按 `verify → prep → smoke → publish → promote-latest → release` 执行。在没有本机 Docker 引擎的环境中，由 Actions 在推送镜像之前实际启动两个候选容器并运行 `scripts/ci_smoke_image.sh`。后端使用隔离 SQLite，`/health` 的 `version` 和 `git_sha` 必须匹配版本和构建提交。前端首页与 `/timeline` 必须返回 200。两者的 OCI 版本标签也要匹配。通过后为前后端推送 `0.15.0` 与 `sha-xxxxxxx` 标签，再移动 `latest` 并创建 GitHub Release。
+只有明确推送 `vX.Y.Z` 标签才会触发 GHCR 镜像发布。`release-images` 同时执行以下两组任务。
+
+1. `verify` 复用 `ci.yml` 的前后端测试。前端生产构建由镜像内的 `npm run build` 完成。
+2. `prep` 校验标签、版本和发布说明。`smoke` 各构建一次前后端镜像，核对 OCI 版本标签并运行 `scripts/ci_smoke_image.sh`。后端使用隔离 SQLite，`/health` 的状态、版本和提交必须匹配。前端首页与 `/timeline` 必须返回 200。
+
+两组都成功后，`publish` 加载冒烟过的镜像归档，核对镜像 ID 后推送 `X.Y.Z` 与 `sha-xxxxxxx` 标签。摘要见任务汇总。随后移动 `latest` 并创建 GitHub Release。手动修复和自动更新 `latest` 共用并发组。镜像归档仅在本次运行内交接，保留两天。
 
 Git 标签带 `v`（`v0.15.0`），镜像标签不带（`0.15.0`）。生产固定版本，普通 `master` push 不会移动 `latest`。
 

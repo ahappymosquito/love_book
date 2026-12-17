@@ -1,14 +1,22 @@
-# Test both apps, build stable-release images, smoke-test both containers, publish immutable X.Y.Z / sha tags,
-# then move the convenience latest pointer and publish the GitHub Release.
-# Production pins the immutable X.Y.Z tag (LOVE_BOOK_IMAGE_TAG); latest is never the deploy source of truth.
+# Build each candidate once. Master rehearsals never log in or publish.
+# Only stable tags can push both tested images and move the convenience latest pointer.
 name: release-images
+run-name: ${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || 'Rehearse images (no push)' }}
 
-# Stable semantic-version tags are the only event allowed to publish images.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    branches: [master]
+    # GitHub applies these paths to branch pushes only.
+    paths:
+      - ".github/workflows/docker-build.yml"
+      - ".github/actions/load-candidate/**"
+      - "scripts/ci_smoke_image.sh"
+      - "Dockerfile"
+      - "web/Dockerfile"
+      - ".dockerignore"
+      - "web/.dockerignore"
 
-# Only jobs that push to GHCR or edit the Release get write scopes.
 permissions:
   contents: read
 
@@ -17,55 +25,31 @@ env:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
 
 jobs:
   verify:
-    name: release gate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-
-      - name: Install Poetry
-        run: pipx install poetry==2.2.1
-
-      - name: Match tag to the canonical version
-        run: python scripts/version.py check --tag "$GITHUB_REF_NAME"
-
-      - name: Install and test locked backend
-        run: |
-          poetry sync --no-root --no-interaction
-          poetry run python -m pytest -q --basetemp=.pytest-tmp-release
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install, test and build locked frontend
-        working-directory: web
-        run: |
-          npm ci --no-audit --no-fund
-          npm test
-          npm run build
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/ci.yml
+    with:
+      docker_build: true
 
   prep:
     name: image metadata
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: verify
     outputs:
       image_owner: ${{ steps.names.outputs.owner }}
       image_repo: ${{ steps.names.outputs.repo }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - name: Check tag and release notes before building
+        if: github.ref_type == 'tag'
+        run: |
+          python3 scripts/version.py check --tag "$GITHUB_REF_NAME"
+          python3 scripts/version.py notes --tag "$GITHUB_REF_NAME" > /dev/null
 
       - name: Read canonical version
         id: version
@@ -100,11 +84,11 @@ jobs:
             description: Next.js frontend for Love Book
             build_args: NEXT_PUBLIC_API_BASE=/api
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build candidate image without pushing
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
@@ -118,8 +102,6 @@ jobs:
             org.opencontainers.image.version=${{ needs.prep.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
           build-args: ${{ matrix.build_args }}
-          cache-from: type=gha,scope=${{ matrix.component }}
-          cache-to: type=gha,scope=${{ matrix.component }},mode=max
 
       - name: Run container smoke test
         shell: bash
@@ -130,74 +112,88 @@ jobs:
             "${{ needs.prep.outputs.version }}" \
             "${{ github.sha }}"
 
-  publish:
-    name: publish ${{ matrix.component }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+      - name: Save the tested image and its ID
+        shell: bash
+        run: |
+          image="love-book-${{ matrix.component }}:candidate"
+          docker image inspect --format '{{.Id}}' "$image" > image.id
+          docker save "$image" | gzip -1 > image.tar.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-${{ matrix.component }}
+          path: |
+            image.tar.gz
+            image.id
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+          overwrite: true
+
+  rehearse:
+    if: github.ref_type == 'branch'
     needs: [prep, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/load-candidate
+        with:
+          component: ${{ matrix.component }}
+      - name: Smoke-test the restored image without registry access
+        run: |
+          bash scripts/ci_smoke_image.sh "${{ matrix.component }}" \
+            "love-book-${{ matrix.component }}:candidate" "${{ needs.prep.outputs.version }}" "$GITHUB_SHA"
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [prep, verify, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       packages: write
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - component: backend
-            context: .
-            dockerfile: ./Dockerfile
-            description: FastAPI backend for Love Book
-            build_args: APP_GIT_SHA=${{ github.sha }}
-          - component: frontend
-            context: ./web
-            dockerfile: ./web/Dockerfile
-            description: Next.js frontend for Love Book
-            build_args: NEXT_PUBLIC_API_BASE=/api
+        component: [backend, frontend]
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/load-candidate
+        with:
+          component: ${{ matrix.component }}
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Compute immutable tags
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ needs.prep.outputs.image_owner }}/${{ needs.prep.outputs.image_repo }}-${{ matrix.component }}
-          tags: |
-            type=raw,value=${{ needs.prep.outputs.version }}
-            type=sha,prefix=sha-,format=short
-
-      # Same inputs and gha cache scope as the smoke build, so the pushed layers are the smoke-tested ones.
-      - name: Publish smoke-tested image
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: |
-            org.opencontainers.image.title=love-book-${{ matrix.component }}
-            org.opencontainers.image.description=${{ matrix.description }}
-            org.opencontainers.image.version=${{ needs.prep.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
-          build-args: ${{ matrix.build_args }}
-          cache-from: type=gha,scope=${{ matrix.component }}
+      - name: Push tested image with version and commit tags
+        shell: bash
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ needs.prep.outputs.image_owner }}/${{ needs.prep.outputs.image_repo }}-${{ matrix.component }}
+          VERSION: ${{ needs.prep.outputs.version }}
+        run: |
+          for tag in "$VERSION" "sha-${GITHUB_SHA:0:7}"; do
+            docker tag "love-book-${{ matrix.component }}:candidate" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' \
+            "$IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
   promote-latest:
     name: move convenience latest pointer
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     needs: [prep, publish]
+    concurrency: love-book-promote-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -229,9 +225,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
 

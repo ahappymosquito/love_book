@@ -1,4 +1,4 @@
-"""GitHub Actions 发布工作流回归：只读默认权限、逐 job 超时、镜像冒烟先于推送、latest 仅作冒烟后的便捷指针。"""
+"""验证并行 CI、单次构建、镜像交接、只读演练以及正式标签的发布权限与顺序。"""
 
 from pathlib import Path
 
@@ -31,6 +31,9 @@ def test_every_workflow_defaults_to_read_only_and_bounds_each_job() -> None:
         workflow = load_workflow(path)
         assert workflow["permissions"] == {"contents": "read"}, path.name
         for name, job in workflow["jobs"].items():
+            if "uses" in job:
+                assert job["uses"] == "./.github/workflows/ci.yml"
+                continue  # The called workflow bounds its own jobs.
             assert isinstance(job.get("timeout-minutes"), int), f"{path.name}:{name}"
 
 
@@ -58,10 +61,41 @@ def test_smoke_runs_both_images_before_any_push() -> None:
     assert "docker/login-action" not in text
 
     publish = jobs["publish"]
-    assert set(job_needs(publish)) == {"prep", "smoke"}
-    assert "'push': True" in steps_text(publish)
+    assert set(job_needs(publish)) == {"prep", "verify", "smoke"}
+    assert publish["if"] == "github.ref_type == 'tag'"
+    assert "docker push" in steps_text(publish)
     builders = {name for name, job in jobs.items() if "docker/build-push-action" in steps_text(job)}
-    assert builders == {"smoke", "publish"}
+    assert builders == {"smoke"}
+    assert "cache-to" not in text
+    assert text.index("ci_smoke_image.sh") < text.index("docker save") < text.index("actions/upload-artifact")
+
+
+def test_rehearsal_and_publish_restore_the_same_tested_images() -> None:
+    jobs = load_workflow(RELEASE_WORKFLOW)["jobs"]
+    assert jobs["rehearse"]["if"] == "github.ref_type == 'branch'"
+    assert "docker/login-action" not in steps_text(jobs["rehearse"])
+    for name in ("rehearse", "publish"):
+        assert "smoke" in job_needs(jobs[name])
+        assert set(jobs[name]["strategy"]["matrix"]["component"]) == {"backend", "frontend"}
+        assert "./.github/actions/load-candidate" in steps_text(jobs[name])
+    loader = load_workflow(WORKFLOWS.parent / "actions/load-candidate/action.yml")
+    text = steps_text(loader["runs"])
+    assert text.index("actions/download-artifact") < text.index("docker load") < text.index("image.id")
+    assert "docker build" not in text
+
+
+def test_ci_jobs_are_parallel_and_release_uses_docker_for_the_web_build() -> None:
+    ci = load_workflow(CI_WORKFLOW)["jobs"]
+    assert not job_needs(ci["backend"]) and not job_needs(ci["frontend"])
+    assert "pytest" in steps_text(ci["backend"])
+    assert "npm test" in steps_text(ci["frontend"])
+    build = next(step for step in ci["frontend"]["steps"] if step.get("run") == "npm run build")
+    assert "!inputs.docker_build" in build["if"]
+    jobs = load_workflow(RELEASE_WORKFLOW)["jobs"]
+    assert jobs["verify"]["uses"] == "./.github/workflows/ci.yml"
+    assert jobs["verify"]["with"]["docker_build"] is True
+    assert "scripts/version.py notes" in steps_text(jobs["prep"])
+    assert job_needs(jobs["smoke"]) == ["prep"]
 
 
 def test_smoke_script_asserts_health_version_and_frontend_home() -> None:
@@ -79,6 +113,7 @@ def test_latest_is_a_convenience_pointer_moved_only_after_smoke_and_publish() ->
     jobs = load_workflow(RELEASE_WORKFLOW)["jobs"]
 
     promote = jobs["promote-latest"]
+    assert promote["concurrency"] == load_workflow(MANUAL_PROMOTION_WORKFLOW)["jobs"]["promote"]["concurrency"]
     assert set(job_needs(promote)) == {"prep", "publish"}
     text = steps_text(promote)
     assert "imagetools create" in text

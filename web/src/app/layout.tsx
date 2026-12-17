@@ -1,22 +1,10 @@
+// Root layout serves bundled variable fonts, theme, install manifest and iOS home-screen appearance.
 import type { Metadata, Viewport } from "next";
-// Root layout supplies shared fonts, theme, install manifest and iOS home-screen appearance.
 
-import { Inter, Noto_Sans_SC } from "next/font/google";
+import "@fontsource-variable/inter";
+import "@fontsource-variable/noto-sans-sc";
 import "./globals.css";
 import { Providers } from "@/components/providers";
-
-const inter = Inter({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-inter",
-});
-
-const notoSc = Noto_Sans_SC({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  display: "swap",
-  variable: "--font-noto-sc",
-});
 
 export const metadata: Metadata = {
   title: "我们之间的小事",
@@ -46,7 +34,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="zh-CN"
-      className={`${inter.variable} ${notoSc.variable}`}
       suppressHydrationWarning
     >
       <body className="font-body min-h-dvh antialiased">

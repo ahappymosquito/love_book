@@ -4,6 +4,19 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-17
+
+### Changed
+
+- 手账翻页跟随手指移动，可以在松手前预览相邻页。
+- 已允许系统通知的设备默认接收提醒，仍可在设置里单独关闭。
+
+### Operations
+
+- 前端随应用提供 Inter 和 Noto Sans SC 字体，构建时不再请求 Google Fonts。
+- 前后端并行验证。发布时每个镜像只构建一次，两端测试和容器冒烟通过后推送同一份产物。
+- 无数据库结构或媒体存储变更。
+
 ## [0.16.0] - 2026-12-17
 
 ### Added

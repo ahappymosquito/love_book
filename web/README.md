@@ -2,6 +2,8 @@
 
 基于 Next.js 15 (App Router) + TypeScript + Tailwind CSS 的双人事件记录应用，对应 FastAPI 后端 `app.main:app`。
 
+Inter 和 Noto Sans SC 使用锁文件中的 Fontsource 可变字体包。根布局引入带 `unicode-range` 的样式，浏览器按文字范围加载同源 WOFF2 分片。构建无需访问 Google Fonts。更新字体包时同步核对 [Inter 许可](public/inter-license.txt) 和 [Noto Sans SC 许可](public/noto-sans-sc-license.txt)。
+
 ## 两个人的主屏应用
 
 正式环境使用同一个 HTTPS 域名。先登录，点头像进设置，在「添加到主屏幕」查看当前设备的安装方法。手机未登录时也可在开始菜单展开安装说明。
