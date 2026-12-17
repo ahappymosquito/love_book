@@ -1,4 +1,4 @@
-"""Host nginx gateway configs: reverse-proxy Love Book, send security headers, hide API docs, keep the CDN vhost."""
+"""Host nginx gateway: proxy Love Book, deny sensor permissions, hide API docs and keep the CDN vhost."""
 
 import re
 from pathlib import Path
@@ -57,7 +57,7 @@ def test_security_headers_snippet_values() -> None:
     assert 'X-Frame-Options "SAMEORIGIN" always;' in headers
     assert "camera=()" in headers
     assert "microphone=()" in headers
-    assert "geolocation=(self)" in headers
+    assert "geolocation=()" in headers
 
 
 def test_security_headers_reach_every_https_server_and_add_header_location() -> None:

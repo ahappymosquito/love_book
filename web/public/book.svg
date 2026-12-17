@@ -1,0 +1,16 @@
+<!-- Love Book launcher artwork. The cover, binding and heart fit inside the Android maskable safe circle. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#ffe6d5"/>
+  <g transform="rotate(-9 256 256)">
+    <rect x="119" y="100" width="271" height="330" rx="37" fill="#edbfae"/>
+    <rect x="119" y="86" width="271" height="330" rx="37" fill="#933e53"/>
+    <rect x="134" y="120" width="247" height="285" rx="25" fill="#fff8e9"/>
+    <path d="M170 393H365" stroke="#e7bda1" stroke-width="5" stroke-linecap="round"/>
+    <path d="M295 369H337V441L316 426L295 441Z" fill="#779980"/>
+    <rect x="119" y="82" width="271" height="302" rx="35" fill="#c95268"/>
+    <path d="M161 82V384H154Q119 384 119 349V117Q119 82 154 82Z" fill="#ae425a"/>
+    <path d="M177 102V364" stroke="#f2a691" stroke-width="5" stroke-linecap="round" stroke-dasharray="7 13"/>
+    <path d="M275 300C254 283 205 250 205 213A37 37 0 0 1 275 196A37 37 0 0 1 345 213C345 250 296 283 275 300Z" fill="#fff8e9"/>
+    <path d="M330 117Q332 138 351 140Q332 142 330 163Q328 142 309 140Q328 138 330 117Z" fill="#ffcf8a"/>
+  </g>
+</svg>

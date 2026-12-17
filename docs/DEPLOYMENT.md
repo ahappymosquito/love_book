@@ -220,7 +220,7 @@ docker compose down
 站点文件在 `deploy/nginx/`，安装到 `/etc/nginx/sites-available`：
 
 - `tingle272.xyz` / `www.tingle272.xyz`：`/api/` 去前缀反代 `127.0.0.1:8000`，其余反代 `127.0.0.1:3000`。`/docs`、`/redoc`、`/openapi.json` 及其 `/api/` 前缀版本对公网直接返回 404。每个 `proxy_pass` location 都要带 `Host` 与 `X-Forwarded-*`。
-- 安全头片段 `deploy/nginx/snippets/love-book-security-headers.conf`：HSTS（含 `includeSubDomains`）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: SAMEORIGIN`、`Permissions-Policy: camera=(), microphone=(), geolocation=(self)`。两个 443 server 都 include 它；Nginx 在声明了自己 `add_header` 的 location 里不继承上层头，所以 `/_next/static/` 也要再 include 一次。
+- 安全头片段 `deploy/nginx/snippets/love-book-security-headers.conf` 包含 HSTS（含 `includeSubDomains`）、`X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`X-Frame-Options: SAMEORIGIN`、`Permissions-Policy: camera=(), microphone=(), geolocation=()`。两个 443 server 都 include 它。Nginx 在声明了自己 `add_header` 的 location 里不继承上层头，所以 `/_next/static/` 也要再 include 一次。首次部署主屏应用需同步此片段，检查配置并重载 Nginx。不要长期缓存 `/sw.js`、`/pwa-build` 或 `/manifest.webmanifest`，它们与页面共用同一个 HTTPS 来源。
 - `cdn.tingle272.xyz`：`root /var/www/cdn.qrqto.club`，`Cache-Control: public, max-age=300`，CORS `*`。
 - `/.well-known/acme-challenge/` 都指向 `/var/www/certbot`。
 - `client_max_body_size 25m`。

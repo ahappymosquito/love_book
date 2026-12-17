@@ -1,7 +1,7 @@
 "use client";
 
 // 无 token 时全屏像素花田加纸面墨水弹窗，底部居中展示备案号链接；有 token 或入口口令时直接进入，不挂游戏。已合上的 pair 只展示告别那句话。
-// 登录后的 next 跳转只解码一次（URLSearchParams 已解码），并经 sanitizeNext 限制为站内路径。
+// 入口先验证再保存。主屏启动遇到断网可重试，保留原会话和站内 next，开始菜单提供安装帮助。
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,6 +9,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, ChevronLeft, Eye, EyeOff, Heart, KeyRound, ListOrdered, LoaderCircle, LogIn, Play, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { LoadingScreen } from "@/components/loading-screen";
+import { InstallBook } from "@/components/pwa";
+import { readLocal, writeLocal } from "@/lib/browser-storage";
 import { XiaohuaRunner, type XiaohuaRunnerHandle } from "@/components/xiaohua-runner";
 import { api, APIError, pairDissolvedFromError } from "@/lib/api";
 import { RUNNER_CHAPTER_LABELS } from "@/lib/xiaohua-runner";
@@ -18,7 +20,7 @@ import type { GameLeaderboardOut } from "@/lib/types";
 
 type LoginMethod = "password" | "token";
 type Overlay = "menu" | "login" | "leaderboard" | "over" | "score" | "farewell" | null;
-type Gate = "wait" | "play" | "enter";
+type Gate = "wait" | "play" | "enter" | "retry";
 
 const PLAYER_NAME_KEY = "love-book:runner-player-name";
 const ICP_NUMBER = "浙ICP备2025205478号-2";
@@ -76,6 +78,7 @@ export default function LoginPage() {
   const [lastRun, setLastRun] = useState<{ score: number; chapter: keyof typeof RUNNER_CHAPTER_LABELS; petals: number; maxCombo: number } | null>(null);
   const [pausedMidRun, setPausedMidRun] = useState(false);
   const autoRan = useRef(false);
+  const retryLogin = useRef<(() => void) | null>(null);
 
   const canSubmit = useMemo(() => {
     if (submitting) return false;
@@ -83,19 +86,31 @@ export default function LoginPage() {
   }, [loginName, method, password, submitting, tokenInput]);
 
   const finishLogin = useCallback(
-    async (nextToken: string, next?: string | null, loginMethod: LoginMethod = "token") => {
+    async function verify(nextToken: string, next?: string | null, loginMethod: LoginMethod | "saved" = "token") {
+      autoRan.current = true;
+      retryLogin.current = null;
       setSubmitting(true);
       setLoginError(null);
-      setToken(nextToken);
       try {
-        const me = await api.me({ silent: true });
+        const me = await api.me({ silent: true, credential: nextToken });
+        if (loginMethod !== "saved") setToken(nextToken);
         setMe(me);
-        toast.success(`欢迎回来，${me.user.display_name}`);
-        void reportLoginFingerprint();
+        if (loginMethod !== "saved") {
+          toast.success(`欢迎回来，${me.user.display_name}`);
+          void reportLoginFingerprint();
+        }
         router.replace(sanitizeNext(next) || "/timeline");
       } catch (error) {
-        setToken(null);
         const dissolved = pairDissolvedFromError(error);
+        if (!dissolved && (!(error instanceof APIError) || error.status !== 401)) {
+          retryLogin.current = () => {
+            setGate("enter");
+            void verify(nextToken, next, loginMethod);
+          };
+          setGate("retry");
+          return;
+        }
+        if (useAppStore.getState().token === nextToken) setToken(null);
         if (dissolved) {
           setFarewell(dissolved);
           setGate("play");
@@ -104,7 +119,7 @@ export default function LoginPage() {
         }
         setGate("play");
         setOverlay("login");
-        setLoginError(loginErrorMessage(error, loginMethod));
+        setLoginError(loginMethod === "saved" ? "登录已过期，请重新登录。" : loginErrorMessage(error, loginMethod));
       } finally {
         setSubmitting(false);
       }
@@ -114,7 +129,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     void api.getGameLeaderboard().then(setLeaderboard).catch(() => undefined);
-    setPlayerName(window.localStorage.getItem(PLAYER_NAME_KEY) ?? "");
+    setPlayerName(readLocal(PLAYER_NAME_KEY) ?? "");
   }, []);
 
   useEffect(() => {
@@ -141,28 +156,18 @@ export default function LoginPage() {
     if (token) {
       autoRan.current = true;
       setGate("enter");
-      void api
-        .me({ silent: true })
-        .then((me) => {
-          setMe(me);
-          router.replace(sanitizeNext(nextParam) || "/timeline");
-        })
-        .catch((error) => {
-          const dissolved = pairDissolvedFromError(error);
-          setToken(null);
-          if (dissolved) {
-            setFarewell(dissolved);
-            setGate("play");
-            setOverlay("farewell");
-            return;
-          }
-          setGate("play");
-          setOverlay("menu");
-        });
+      void finishLogin(token, nextParam, "saved");
       return;
     }
     setGate("play");
-  }, [farewell, finishLogin, hydrated, router, setFarewell, setMe, setToken, token]);
+  }, [farewell, finishLogin, hydrated, token]);
+
+  useEffect(() => {
+    if (gate !== "retry") return;
+    const retry = () => retryLogin.current?.();
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [gate]);
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -219,7 +224,7 @@ export default function LoginPage() {
     setScoreSubmitting(true);
     try {
       const result = await api.submitGameScore({ player_name: name, score: scoreToName });
-      window.localStorage.setItem(PLAYER_NAME_KEY, name);
+      writeLocal(PLAYER_NAME_KEY, name);
       setLeaderboard({ items: result.items, threshold: result.threshold });
       setScoreToName(null);
       setOverlay("leaderboard");
@@ -229,6 +234,19 @@ export default function LoginPage() {
     } finally {
       setScoreSubmitting(false);
     }
+  }
+
+  if (gate === "retry") {
+    return (
+      <main className="grid min-h-dvh place-items-center px-5 text-center">
+        <section className="content-surface w-full max-w-sm p-6" role="alert">
+          <h1 className="font-display text-xl font-semibold">暂时没连上手账</h1>
+          <p className="my-4 text-sm text-ink-soft">连上网络后会再试一次。</p>
+          <button type="button" className="btn-primary min-h-11 rounded-full px-5 focus-ring"
+            onClick={() => retryLogin.current?.()}>重新连接</button>
+        </section>
+      </main>
+    );
   }
 
   if (!hydrated || gate !== "play") {
@@ -272,6 +290,7 @@ export default function LoginPage() {
             <button type="button" className="runner-menu-secondary focus-ring" onClick={() => setOverlay("login")}>
               <LogIn className="h-4 w-4" /> 登录 Love Book
             </button>
+            <InstallBook compact />
           </div>
         </section>
       ) : null}

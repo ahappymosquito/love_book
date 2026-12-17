@@ -2,6 +2,16 @@
 
 基于 Next.js 15 (App Router) + TypeScript + Tailwind CSS 的双人事件记录应用，对应 FastAPI 后端 `app.main:app`。
 
+## 两个人的主屏应用
+
+正式环境使用同一个 HTTPS 域名。先登录，点头像进设置，在「添加到主屏幕」查看当前设备的安装方法。手机未登录时也可在开始菜单展开安装说明。
+
+- iPhone 在 Safari 点分享 → 添加到主屏幕，若有「作为网页 App 打开」请开启。
+- Android 优先点「安装 Love Book」。浏览器没有提供安装按钮时，在 Chrome 的 ⋮ 菜单选「添加到主屏幕」→「安装」。微信等内置浏览器请先切到系统浏览器。
+- 图标固定从首页打开，不带入口口令。首次从图标进入可能需要单独登录。可先在设置中配置安全密码。浏览器与主屏存储隔离时，在各自入口单独退出。
+
+详见[主屏应用运行说明](../docs/MOBILE_RELEASE.md)。生产验证在 `web/` 依次执行 `npm test`、`npm run build` 和 `node tests/pwa-build.mjs`。最后一项启动临时回环 HTTP 服务并自动关闭，不连接后端。
+
 ## Liquid Glass 视觉系统
 
 前端明确分成两层：

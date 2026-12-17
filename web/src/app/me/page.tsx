@@ -1,6 +1,6 @@
 "use client";
 
-// Grouped settings surface for identity, shared quotes, security-password access, logout (shared useLogout), and closing the pair; relationship days use the Asia/Shanghai calendar. On lg+ the profile card stays on top and the groups split into two columns (quotes / account and pair).
+// Settings for identity, shared quotes, home-screen installation and updates, password access, logout and pair closure.
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -28,6 +28,7 @@ import { Avatar } from "@/components/avatar";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { DissolvePairDialog } from "@/components/dissolve-pair-dialog";
 import { AppHeader } from "@/components/app-header";
+import { InstallBook } from "@/components/pwa";
 import { api, APIError, friendlyErrorMessage, pairDissolvedFromError } from "@/lib/api";
 import { shanghaiDateKey } from "@/lib/dates";
 import { useAppStore } from "@/lib/store";
@@ -421,6 +422,7 @@ function MeInner() {
         </div>
 
         <div className="min-w-0">
+        <InstallBook />
         <section className="settings-group mt-5 p-5 sm:p-6">
           <div className="flex items-start gap-3">
             <span className="grid h-10 w-10 flex-none place-items-center rounded-xl bg-peach/22 text-rose-deep"><KeyRound className="h-5 w-5" /></span>

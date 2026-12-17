@@ -1,11 +1,12 @@
 "use client";
 
-// Persisted authentication state, a transient closed-pair farewell, and create-window controls shared by authenticated app surfaces.
+// Auth and create-window state. Fall back to a memory-only session if device storage is unavailable.
 
 import { create } from "zustand";
+import { readLocal, writeLocal } from "./browser-storage";
 import type { MeOut, PairDissolvedOut } from "./types";
 
-const TOKEN_KEY = "pair-events-token";
+export const TOKEN_KEY = "pair-events-token";
 const ADMIN_VERIFIED_KEY = "pair-events-admin-verified";
 
 interface AppState {
@@ -14,6 +15,7 @@ interface AppState {
   farewell: PairDissolvedOut | null;
   adminKey: string | null;
   hydrated: boolean;
+  memoryOnly: boolean;
   createWindowPhase: "closed" | "gathering" | "open";
   setToken: (token: string | null) => void;
   setMe: (me: MeOut | null) => void;
@@ -33,17 +35,13 @@ export const useAppStore = create<AppState>((set) => ({
   farewell: null,
   adminKey: null,
   hydrated: false,
+  memoryOnly: false,
   createWindowPhase: "closed",
 
   setToken: (token) => {
-    if (typeof window !== "undefined") {
-      if (token) {
-        window.localStorage.setItem(TOKEN_KEY, token);
-      } else {
-        window.localStorage.removeItem(TOKEN_KEY);
-      }
-    }
-    set({ token });
+    const saved = writeLocal(TOKEN_KEY, token);
+    if (!saved && token) writeLocal(TOKEN_KEY, null);
+    set({ token, memoryOnly: Boolean(token && !saved) });
     if (!token) set({ me: null, createWindowPhase: "closed" });
   },
 
@@ -63,10 +61,8 @@ export const useAppStore = create<AppState>((set) => ({
   },
 
   logout: () => {
-    if (typeof window !== "undefined") {
-      window.localStorage.removeItem(TOKEN_KEY);
-    }
-    set({ token: null, me: null, createWindowPhase: "closed" });
+    writeLocal(TOKEN_KEY, null);
+    set({ token: null, memoryOnly: false, me: null, createWindowPhase: "closed" });
   },
 
   logoutAdmin: () => {
@@ -78,8 +74,8 @@ export const useAppStore = create<AppState>((set) => ({
 
   hydrate: () => {
     if (typeof window === "undefined") return;
-    const token = window.localStorage.getItem(TOKEN_KEY);
-    set({ token: token || null, hydrated: true });
+    const token = readLocal(TOKEN_KEY);
+    set({ token: token || null, hydrated: true, memoryOnly: false });
   },
 
   openCreateWindow: () => set({ createWindowPhase: "gathering" }),

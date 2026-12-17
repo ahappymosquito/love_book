@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "我们之间的小事",
+  "short_name": "Love Book",
+  "description": "两个人一起记录、安排和回看日常的小书",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fff4eb",
+  "theme_color": "#fff4eb",
+  "icons": [
+    { "src": "/book-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/book-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/book-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

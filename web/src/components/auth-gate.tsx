@@ -1,6 +1,6 @@
 "use client";
 
-// 已登录页面的会话门禁：无 token 或 401 回首页，已合上的 pair 带上告别句再回去；网络或服务暂时失败时展示温和的重试状态，不会一直停在加载中。
+// 会话门禁：启动和回前台核验凭据。失效或合上手账才退出，暂时断网保留登录和已打开的页面。
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +15,40 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const [checking, setChecking] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!failed) return;
+    const retry = () => setAttempt((previous) => previous + 1);
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [failed]);
+
+  useEffect(() => {
+    if (!token || !me) return;
+    let active = true;
+    let pending = false;
+    async function revalidate() {
+      if (pending || document.visibilityState !== "visible") return;
+      pending = true;
+      try {
+        await api.me({ silent: true });
+      } catch (error) {
+        if (!active || useAppStore.getState().token !== token) return;
+        const message = pairDissolvedFromError(error);
+        if (message) setFarewell(message);
+        if (message || (error instanceof APIError && error.status === 401)) logout();
+      } finally {
+        pending = false;
+      }
+    }
+    document.addEventListener("visibilitychange", revalidate);
+    window.addEventListener("online", revalidate);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", revalidate);
+      window.removeEventListener("online", revalidate);
+    };
+  }, [me, token, logout, setFarewell]);
 
   useEffect(() => {
     if (!hydrated) return;

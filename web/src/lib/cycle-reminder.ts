@@ -1,4 +1,5 @@
-// Local cycle reminder preferences shared by the timeline prompt and cycle dashboard settings.
+// Local cycle reminders use defaults when a mobile browser blocks persistent storage.
+import { readLocal, writeLocal } from "./browser-storage";
 
 export const DEFAULT_CYCLE_REMINDER_DAYS = 3;
 const MIN_CYCLE_REMINDER_DAYS = 1;
@@ -19,7 +20,7 @@ export function normalizeCycleReminderDays(value: number): number {
 
 export function readCycleReminderDays(pairId: number): number {
   if (typeof window === "undefined") return DEFAULT_CYCLE_REMINDER_DAYS;
-  const raw = window.localStorage.getItem(cycleReminderDaysKey(pairId));
+  const raw = readLocal(cycleReminderDaysKey(pairId));
   if (!raw) return DEFAULT_CYCLE_REMINDER_DAYS;
   return normalizeCycleReminderDays(Number(raw));
 }
@@ -27,17 +28,17 @@ export function readCycleReminderDays(pairId: number): number {
 export function saveCycleReminderDays(pairId: number, days: number): number {
   const normalized = normalizeCycleReminderDays(days);
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(cycleReminderDaysKey(pairId), String(normalized));
+    writeLocal(cycleReminderDaysKey(pairId), String(normalized));
   }
   return normalized;
 }
 
 export function isCycleReminderDismissed(pairId: number, day: string): boolean {
   if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(cycleReminderDismissedKey(pairId, day)) === "1";
+  return readLocal(cycleReminderDismissedKey(pairId, day)) === "1";
 }
 
 export function dismissCycleReminder(pairId: number, day: string): void {
   if (typeof window === "undefined") return;
-  window.localStorage.setItem(cycleReminderDismissedKey(pairId, day), "1");
+  writeLocal(cycleReminderDismissedKey(pairId, day), "1");
 }

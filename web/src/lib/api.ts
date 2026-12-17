@@ -1,7 +1,7 @@
 "use client";
 
 // Browser API client for authentication, closed-pair farewells, runner rankings, profiles, timelines, wrapped gifts (wrap, open, receiver response), private media, the meeting todo plan (write into the journal), habits, cycles and their mail reminder, quotes, and admin workflows.
-// Failure toasts use friendly, status-based Chinese copy instead of raw server detail; background polls can opt into silent mode.
+// Auth checks bypass HTTP caches. Verify an incoming credential before replacing the device session.
 // In production it uses the host Nginx same-origin /api reverse proxy; in development it can fall back locally.
 
 import { toast } from "sonner";
@@ -156,6 +156,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   try {
     resp = await fetch(url, {
       method,
+      cache: "no-store",
       headers: finalHeaders,
       body: finalBody,
       signal,
@@ -251,7 +252,20 @@ export const api = {
   },
 
   // Auth
-  me: (options?: { silent?: boolean }) => apiRequest<MeOut>("/auth/me", { silent: options?.silent }),
+  me: async (options?: { silent?: boolean; credential?: string }) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      return await apiRequest<MeOut>("/auth/me", {
+        silent: options?.silent,
+        signal: controller.signal,
+        withAuth: !options?.credential,
+        headers: options?.credential ? { Authorization: `Bearer ${options.credential}` } : undefined,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  },
   dissolvePair: (payload?: { message?: string | null }) =>
     apiRequest<void>("/auth/me/dissolve", {
       method: "POST",

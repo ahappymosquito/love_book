@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；底栏选中镜片不叠加 backdrop-filter，顶栏与底栏统一避让。 */
+   每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
 
 @tailwind base;
 @tailwind components;
@@ -730,6 +730,19 @@
     .viewport-guard {
       overflow-x: clip;
     }
+  }
+}
+
+/* With viewport-fit=cover, landscape cutouts can reach both the page and the fixed navigation. */
+@media (orientation: landscape) {
+  .viewport-guard:not(.login-runner-shell) {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  nav[aria-label="底部导航"] {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
   }
 }
 
