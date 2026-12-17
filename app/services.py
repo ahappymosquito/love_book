@@ -1,18 +1,20 @@
 """Shared pair/event/quote logic, wrapped-gift state and receiver masking, email normalization, token-expiry checks, and entry-token selection for notification links.
 
+Timeline lists batch submissions, photo metadata and meeting statistics without reading legacy image blobs.
 A wrapped gift is masked for its receiver in every event serialization (empty title, no description, images or
 comments); image/comment access goes through `visible_contents`, so masked media stays unreachable too.
 With the development media fallback on, stored keys count as readable even when the local file is missing.
 """
 
 import random
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import Select, exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.models import GIFT_EVENT_KINDS, Comment, CommentReaction, DefaultQuote, DeviceToken, Event, EventKind, Image, MeetingSession, Pair, Quote, TodoItem, User, VisibilityMode, utc_now
 from app.schemas import (
@@ -433,6 +435,16 @@ def normalize_meeting_ranges(db: Session) -> None:
         reconcile_pair_meeting_ranges(db, pair_id)
 
 
+def meeting_event_stats(db: Session, pair_id: int) -> dict[int, tuple[int, datetime, datetime]]:
+    event_time = func.coalesce(Event.occurred_at, Event.created_at)
+    rows = db.execute(
+        select(Event.meeting_session_id, func.count(), func.min(event_time), func.max(event_time))
+        .where(Event.pair_id == pair_id, Event.meeting_session_id.is_not(None))
+        .group_by(Event.meeting_session_id)
+    )
+    return {meeting_id: (count, start, end) for meeting_id, count, start, end in rows}
+
+
 def meeting_session_time_range(db: Session, meeting_session_id: int) -> tuple[datetime | None, datetime | None]:
     event_time = func.coalesce(Event.occurred_at, Event.created_at)
     started_at, ended_at = db.execute(
@@ -441,8 +453,9 @@ def meeting_session_time_range(db: Session, meeting_session_id: int) -> tuple[da
     return started_at, ended_at
 
 
-def meeting_session_lite(db: Session, meeting_session: MeetingSession) -> MeetingSessionLite:
-    started_at, ended_at = meeting_session_time_range(db, meeting_session.id)
+def meeting_session_lite(
+    meeting_session: MeetingSession, started_at: datetime | None, ended_at: datetime | None
+) -> MeetingSessionLite:
     return MeetingSessionLite(
         id=meeting_session.id,
         title=meeting_session.title,
@@ -584,6 +597,10 @@ def submission_state(db: Session, event: Event, user: User, pair: Pair) -> Submi
     other = counterpart(pair, user)
     current_submitted = user_has_submitted(db, event.id, user.id)
     other_submitted = user_has_submitted(db, event.id, other.id)
+    return _submission_state(event, current_submitted, other_submitted)
+
+
+def _submission_state(event: Event, current_submitted: bool, other_submitted: bool) -> SubmissionState:
     unlocked = event.visibility_mode == VisibilityMode.public or (current_submitted and other_submitted)
     return SubmissionState(
         current_user_submitted=current_submitted,
@@ -612,6 +629,45 @@ def visible_contents(db: Session, event: Event, user: User, pair: Pair) -> Conte
     )
 
 
+def list_event_summaries(db: Session, user: User, pair: Pair) -> list[EventSummary]:
+    events = db.scalars(
+        select(Event).where(Event.pair_id == pair.id).options(joinedload(Event.meeting_session))
+        .order_by(Event.created_at.desc(), Event.id.desc())
+    ).all()
+    if not events:
+        return []
+
+    other = counterpart(pair, user)
+    authors = db.execute(
+        select(Comment.event_id, Comment.author_id).join(Event, Event.id == Comment.event_id)
+        .where(Event.pair_id == pair.id).distinct()
+    )
+    submitted = {(event_id, author_id) for event_id, author_id in authors}
+    counts: Counter[int] = Counter()
+    previews: dict[int, ImagePreviewOut] = {}
+    photos = db.execute(
+        select(Image.event_id, Image.author_id, Image.id, Image.width, Image.height)
+        .join(Event, Event.id == Image.event_id).where(Event.pair_id == pair.id)
+        .order_by(Image.event_id, Image.sort_order, Image.created_at, Image.id)
+    )
+    for event_id, author_id, image_id, width, height in photos:
+        submitted.add((event_id, author_id))
+        counts[event_id] += 1
+        if event_id not in previews:
+            previews[event_id] = ImagePreviewOut(id=image_id, width=width, height=height)
+
+    stats = meeting_event_stats(db, pair.id)
+    result = []
+    for event in events:
+        state = _submission_state(event, (event.id, user.id) in submitted, (event.id, other.id) in submitted)
+        meeting = None
+        if event.meeting_session:
+            _, start, end = stats.get(event.meeting_session_id, (0, None, None))
+            meeting = meeting_session_lite(event.meeting_session, start, end)
+        result.append(_event_summary(event, user, state, meeting, previews.get(event.id), counts[event.id]))
+    return result
+
+
 def event_summary(db: Session, event: Event, user: User, pair: Pair) -> EventSummary:
     state = submission_state(db, event, user, pair)
     masked = gift_masked_for(event, user)
@@ -622,23 +678,36 @@ def event_summary(db: Session, event: Event, user: User, pair: Pair) -> EventSum
             db.scalar(select(func.count()).select_from(Image).where(Image.event_id == event.id)) or 0
         )
         first_image = db.execute(
-            select(Image)
+            select(Image.id, Image.width, Image.height)
             .where(Image.event_id == event.id)
             .order_by(Image.sort_order, Image.created_at, Image.id)
             .limit(1)
-        ).scalar_one_or_none()
+        ).one_or_none()
         if first_image is not None:
             preview_image = ImagePreviewOut(
                 id=first_image.id,
                 width=first_image.width,
                 height=first_image.height,
             )
+    meeting = None
+    if event.meeting_session:
+        meeting = meeting_session_lite(event.meeting_session, *meeting_session_time_range(db, event.meeting_session.id))
+    return _event_summary(event, user, state, meeting, preview_image, image_count)
+
+
+def _event_summary(
+    event: Event, user: User, state: SubmissionState, meeting: MeetingSessionLite | None,
+    preview_image: ImagePreviewOut | None, image_count: int,
+) -> EventSummary:
+    masked = gift_masked_for(event, user)
+    if masked or not state.unlocked:
+        preview_image, image_count = None, 0
     return EventSummary(
         id=event.id,
         pair_id=event.pair_id,
         creator_id=event.creator_id,
         meeting_session_id=event.meeting_session_id,
-        meeting_session=meeting_session_lite(db, event.meeting_session) if event.meeting_session else None,
+        meeting_session=meeting,
         title="" if masked else event.title,
         description=None if masked else event.description,
         occurred_at=event.occurred_at,

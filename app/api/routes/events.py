@@ -1,6 +1,6 @@
 """Event routes for CRUD, wrapped gifts (wrap / open / receiver response), meeting classification, notifications, and legacy receipt links.
 
-Mutation endpoints commit before returning so the frontend can immediately reload the new or changed event.
+The timeline batches event summaries. Mutations commit before the frontend reloads the event.
 Gift images go through the shared upload helper, which deletes written files if any later step or the commit fails.
 Gift emails never carry title, message, teaser or images. Legacy `gift_received` events stay readable and editable
 the old way; new gifts are created only through `POST /events/gifts/wrap`.
@@ -39,7 +39,7 @@ from app.services import (
     ensure_pair_event,
     ensure_pair_meeting_session,
     event_detail,
-    event_summary,
+    list_event_summaries,
     find_meeting_for_date,
     get_or_create_single_day_meeting,
     gift_is_wrapped,
@@ -311,8 +311,7 @@ def respond_gift(
 @router.get("", response_model=list[EventSummary])
 def list_events(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> list[EventSummary]:
     pair = get_pair_for_user(db, current_user.id)
-    events = db.execute(select(Event).where(Event.pair_id == pair.id).order_by(Event.created_at.desc())).scalars().all()
-    return [event_summary(db, event, current_user, pair) for event in events]
+    return list_event_summaries(db, current_user, pair)
 
 
 @router.get("/{event_id}", response_model=EventDetail)

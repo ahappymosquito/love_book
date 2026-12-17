@@ -1,7 +1,7 @@
 "use client";
 
 // 时间线首页：手账按动态视口分配话语、工具条、书页与底栏空间；见面列表保留自然滚动。
-// 月份和今天按北京时间计算，见面按日期范围分组，保留手账导出与拆礼物入口。
+// 月份和今天按北京时间计算。手账和见面分别保留上次成功的数据，支持重试并忽略过期响应。
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -117,7 +117,10 @@ function TimelineInner() {
   const me = useAppStore((state) => state.me);
   const openCreateWindow = useAppStore((state) => state.openCreateWindow);
   const [events, setEvents] = useState<EventSummary[] | null>(null);
-  const [meetingSessions, setMeetingSessions] = useState<MeetingSessionOut[]>([]);
+  const [meetingSessions, setMeetingSessions] = useState<MeetingSessionOut[] | null>(null);
+  const loadSequence = useRef(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [anniversary, setAnniversary] = useState<AnniversaryOut | null>(null);
   const [quoteRefreshing, setQuoteRefreshing] = useState(false);
   const quoteQueueRef = useRef<string[]>([]);
@@ -197,6 +200,7 @@ function TimelineInner() {
 
   useEffect(() => {
     void load();
+    return () => { loadSequence.current += 1; };
   }, []);
 
   useEffect(() => {
@@ -232,10 +236,12 @@ function TimelineInner() {
     const eventMap = new Map<number, EventSummary[]>();
     for (const event of meetingEvents) {
       if (event.meeting_session_id) {
-        eventMap.set(event.meeting_session_id, [...(eventMap.get(event.meeting_session_id) ?? []), event]);
+        const group = eventMap.get(event.meeting_session_id);
+        if (group) group.push(event);
+        else eventMap.set(event.meeting_session_id, [event]);
       }
     }
-    const groups = meetingSessions
+    const groups = (meetingSessions ?? [])
       .map((session) => ({ session, events: eventMap.get(session.id) ?? [] }))
       .filter((group) => group.events.length > 0);
     groups.sort((left, right) => {
@@ -264,17 +270,15 @@ function TimelineInner() {
   }, [cycleDashboard, cyclePromptDismissed, me]);
 
   async function load() {
-    try {
-      const [loadedEvents, loadedMeetingSessions] = await Promise.all([
-        api.listEvents(),
-        api.listMeetingSessions().catch(() => []),
-      ]);
-      setEvents(loadedEvents);
-      setMeetingSessions(loadedMeetingSessions);
-    } catch {
-      setEvents([]);
-      setMeetingSessions([]);
-    }
+    const sequence = ++loadSequence.current;
+    setRefreshing(true);
+    const [entries, meetings] = await Promise.allSettled([api.listEvents(), api.listMeetingSessions()]);
+    if (sequence !== loadSequence.current) return;
+    setRefreshing(false);
+    if (entries.status === "fulfilled") setEvents(entries.value);
+    if (meetings.status === "fulfilled") setMeetingSessions(meetings.value);
+    setLoadError(entries.status === "rejected" ? "手账没能加载，请稍后重试。"
+      : meetings.status === "rejected" ? "见面记录没能加载，请稍后重试。" : null);
   }
 
   async function loadAnniversary(startedOn: string) {
@@ -357,8 +361,18 @@ function TimelineInner() {
           />
         )}
 
-        {events === null ? (
-          <BookSkeleton />
+        {loadError && (
+          <div role="status" className="flex shrink-0 items-center justify-center gap-2 text-sm text-ink-soft">
+            <span>{loadError}</span>
+            <button type="button" disabled={refreshing} onClick={() => void load()}
+              className="focus-ring min-h-11 shrink-0 rounded-full px-3 font-medium text-rose-deep">
+              {refreshing ? "加载中…" : "重新加载"}
+            </button>
+          </div>
+        )}
+
+        {events === null || (timelineView === "meetings" && meetingSessions === null) ? (
+          !loadError && <BookSkeleton />
         ) : (
           <AnimatePresence initial={false} mode="popLayout">
             <motion.div
@@ -380,7 +394,7 @@ function TimelineInner() {
                   />
                 )
               ) : (
-                <JournalBook book={book} meetingSessions={meetingSessions} onChanged={load} onCreate={openCreateWindow} />
+                <JournalBook book={book} meetingSessions={meetingSessions ?? []} onChanged={load} onCreate={openCreateWindow} />
               )}
             </motion.div>
           </AnimatePresence>

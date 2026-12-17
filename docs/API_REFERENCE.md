@@ -257,14 +257,14 @@ Authorization: Bearer <token>
 | events | POST | `/events/gifts/wrap` | `Bearer` | 给对方包一份礼物（multipart，可带照片） |
 | events | POST | `/events/{event_id}/gift/open` | `Bearer` | 收礼人拆开礼物，幂等 |
 | events | PUT | `/events/{event_id}/gift/response` | `Bearer` | 收礼人写回应：感受、评分、反馈 |
-| events | GET | `/events` | `Bearer` | 当前 pair 的事件列表 |
+| events | GET | `/events` | `Bearer` | 当前 pair 的事件列表，批量计算提交状态、首图、照片数和见面时间，不读取照片二进制内容 |
 | events | GET | `/events/{event_id}` | `Bearer` | 事件详情（含已可见内容） |
 | events | PATCH | `/events/{event_id}` | `Bearer` | 修改事件，仅创建者；礼物只能在拆开前改 |
 | journal | GET | `/journal` | `Bearer` | 手账导出数据（`scope` / `start` / `end` / `meeting_id`） |
 | events | DELETE | `/events/{event_id}` | `Bearer` | 删除事件，仅创建者 |
 | meeting-sessions | GET | `/meeting-sessions` | `Bearer` | 当前 pair 的见面列表 |
 | meeting-sessions | POST | `/meeting-sessions` | `Bearer` | 创建见面日期范围，重叠时自动合并；新建且未结束的见面会邮件请对方一起排计划 |
-| meeting-sessions | PATCH | `/meeting-sessions/{session_id}` | `Bearer` | 修改见面标题与日期范围，双方可编辑 |
+| meeting-sessions | PATCH | `/meeting-sessions/{session_id}` | `Bearer` | 双方可改标题与日期。改期后按合并后的最终日期范围清空越界事项的日期和起止时间，保留事项所属见面及内容 |
 | meeting-sessions | DELETE | `/meeting-sessions/{session_id}` | `Bearer` | 取消整个见面并重新归类事件 |
 | contents | POST | `/events/{event_id}/comments` | `Bearer` | 提交评论 |
 | contents | PUT | `/comments/{comment_id}/reaction` | `Bearer` | 设置或替换当前用户对留言的点赞 / 倒赞 |
@@ -289,7 +289,7 @@ Authorization: Bearer <token>
 | todos | GET | `/todos/items/{item_id}` | `Bearer` | 事项详情（留言、照片） |
 | todos | PATCH | `/todos/items/{item_id}` | `Bearer` | 修改标题、描述、分类、所属见面（显式 `null` 解除）、排期、完成状态 |
 | todos | DELETE | `/todos/items/{item_id}` | `Bearer` | 删除事项并清理照片文件 |
-| todos | POST | `/todos/items/{item_id}/journal` | `Bearer` | 把已完成事项写进手账，幂等；未完成返回 409 |
+| todos | POST | `/todos/items/{item_id}/journal` | `Bearer` | 把已完成事项写进手账，忽略见面范围外的旧排期，沿用完成时间或见面末日规则。重复请求复用已有事件，未完成返回 409 |
 | todos | POST | `/todos/items/{item_id}/comments` | `Bearer` | 留言（不影响完成状态） |
 | todos | POST | `/todos/items/{item_id}/images` | `Bearer` | 上传照片（multipart） |
 | todos | GET | `/todo-images/{image_id}/file` | `Bearer` | 下载 todo 原图 |

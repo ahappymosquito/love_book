@@ -1,5 +1,13 @@
 # Love Book 本地开发
 
+移动端方案、分发成本、更新和权限见[移动端发布评估](MOBILE_RELEASE.md)。
+
+## 时间线回归检查
+
+- `poetry run pytest tests/test_timeline_queries.py tests/test_todo_plan.py` 在 SQLite 上检查 100 条事件与 100 次见面的列表请求（每个接口至多 12 次 SELECT）、首图顺序、双方解锁以及见面改期和合并后的排期。查询次数包含鉴权，不代表线上耗时。
+- 时间线仍一次读取全部事件。首页分别保留事件和见面最后一次成功的结果，加载失败提供重试，不把失败显示成空手账。
+- 在 `web/` 下运行 `npm test -- src/lib/journal-export.test.ts`。HTML、PDF、长图导出遇到照片加载失败时保留占位，在完成提示里汇总缺图数量，并保留原有文件大小或分卷提醒。
+
 ## 入口脚本
 
 - 脚本路径：仓库根目录 `start_dev.bat`

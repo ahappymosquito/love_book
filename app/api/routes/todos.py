@@ -3,7 +3,7 @@ days with a start/end minute, Notion-calendar style), one-tap completion,
 "write into the journal" (todo -> timeline event with note, comments and copied photos), comments, and private images.
 
 Todo operations never send email. Every write commits before responding. Image reads fall back to the configured
-remote API only outside production (see app.media_remote).
+remote API only outside production (see app.media_remote). Journal dates ignore obsolete slots after rescheduling.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ from app.schemas import (
     TodoMeetingOut,
     TodoPlanOut,
 )
-from app.services import MEETING_TZ, ensure_pair_meeting_session, find_meeting_for_date, meeting_date_for_values
+from app.services import MEETING_TZ, ensure_pair_meeting_session, find_meeting_for_date, meeting_contains_date, meeting_date_for_values
 from app.storage import (
     PRIVATE_MEDIA_CACHE_HEADERS,
     MediaStorageError,
@@ -266,13 +266,13 @@ def delete_item(item_id: int, current_user: User = Depends(get_current_user), db
 
 def _journal_occurred_at(db: Session, item: TodoItem, pair: Pair) -> datetime:
     completed_at = _aware(item.completed_at or utc_now())
-    if item.scheduled_on is not None and item.start_minute is not None:
-        slot = datetime.combine(item.scheduled_on, time(item.start_minute // 60, item.start_minute % 60), MEETING_TZ)
-        if slot.astimezone(timezone.utc) <= completed_at:
-            return slot.astimezone(timezone.utc)
     meeting = db.get(MeetingSession, item.meeting_session_id) if item.meeting_session_id is not None else None
     if meeting is None or meeting.pair_id != pair.id or meeting.ended_on is None:
         return completed_at
+    if item.scheduled_on is not None and item.start_minute is not None and meeting_contains_date(meeting, item.scheduled_on):
+        slot = datetime.combine(item.scheduled_on, time(item.start_minute // 60, item.start_minute % 60), MEETING_TZ)
+        if slot.astimezone(timezone.utc) <= completed_at:
+            return slot.astimezone(timezone.utc)
     if completed_at.astimezone(MEETING_TZ).date() > meeting.ended_on:
         return datetime.combine(meeting.ended_on, LATE_JOURNAL_TIME, MEETING_TZ).astimezone(timezone.utc)
     return completed_at

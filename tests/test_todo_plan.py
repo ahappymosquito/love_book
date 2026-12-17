@@ -1,5 +1,5 @@
 """Tests for the meeting-centred todo plan: empty start, pair isolation, meeting assignment, one-tap completion,
-"write into the journal", meeting merge/cancel side effects, image lifecycle, and the one-time legacy backfill."""
+"write into the journal", meeting rescheduling/merge/cancel, image lifecycle, and the one-time legacy backfill."""
 
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
@@ -192,12 +192,43 @@ def test_journal_entry_for_item_finished_after_its_meeting_lands_on_the_meeting(
     assert event.event_kind == EventKind.offline_meeting
 
 
+def test_shortening_a_meeting_unplaces_only_outside_slots_and_keeps_journal_in_meeting(
+    client: TestClient, pair_tokens: dict, db_session: Session
+) -> None:
+    token = pair_tokens["user_a_token"]
+    headers = auth(token)
+    last = beijing_today() - timedelta(days=2)
+    first = last - timedelta(days=2)
+    meeting = create_meeting(client, token, "假期", first, last)
+    outside, inside = [
+        create_item(client, token, title="散步", meeting_session_id=meeting["id"],
+                    scheduled_on=day.isoformat(), start_minute=720)
+        for day in (first, last)
+    ]
+    updated = client.patch(f"/meeting-sessions/{meeting['id']}", headers=headers,
+                           json={"started_on": last.isoformat()})
+    assert updated.status_code == 200
+    items = {item["id"]: item for item in client.get("/todos/plan", headers=headers).json()["items"]}
+    moved = items[outside["id"]]
+    assert moved["meeting_session_id"] == meeting["id"]
+    assert moved["scheduled_on"] is moved["start_minute"] is moved["end_minute"] is None
+    assert items[inside["id"]]["start_minute"] == 720
+    assert items[inside["id"]]["scheduled_on"] == last.isoformat()
+    base = f"/todos/items/{outside['id']}"
+    assert client.patch(base, headers=headers, json={"completed": True}).status_code == 200
+    event_id = client.post(f"{base}/journal", headers=headers).json()["event_id"]
+    assert db_session.get(Event, event_id).meeting_session_id == meeting["id"]
+
+
 def test_cancelling_a_meeting_returns_items_to_the_pool_and_merging_keeps_them(client: TestClient, pair_tokens: dict) -> None:
     token = str(pair_tokens["user_a_token"])
     today = beijing_today()
     first = create_meeting(client, token, "先定的", today + timedelta(days=10), today + timedelta(days=11))
     second = create_meeting(client, token, "后定的", today + timedelta(days=30), today + timedelta(days=31))
-    moved = create_item(client, token, title="住一晚", category="stay", meeting_session_id=second["id"])
+    moved = create_item(client, token, title="住一晚", category="stay", meeting_session_id=second["id"],
+                        scheduled_on=second["started_on"], start_minute=900)
+    kept = create_item(client, token, title="午餐", meeting_session_id=first["id"],
+                       scheduled_on=first["started_on"], start_minute=720)
 
     merged = client.patch(
         f"/meeting-sessions/{second['id']}",
@@ -205,7 +236,9 @@ def test_cancelling_a_meeting_returns_items_to_the_pool_and_merging_keeps_them(c
         json={"started_on": (today + timedelta(days=11)).isoformat(), "ended_on": (today + timedelta(days=12)).isoformat()},
     )
     assert merged.json()["id"] == first["id"]
-    assert client.get(f"/todos/items/{moved['id']}", headers=auth(token)).json()["meeting_session_id"] == first["id"]
+    after = client.get(f"/todos/items/{moved['id']}", headers=auth(token)).json()
+    assert after["meeting_session_id"] == first["id"] and after["scheduled_on"] is None
+    assert client.get(f"/todos/items/{kept['id']}", headers=auth(token)).json()["start_minute"] == 720
 
     assert client.delete(f"/meeting-sessions/{first['id']}", headers=auth(token)).status_code == 204
     assert client.get(f"/todos/items/{moved['id']}", headers=auth(token)).json()["meeting_session_id"] is None

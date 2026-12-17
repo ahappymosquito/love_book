@@ -1,0 +1,40 @@
+# Love Book 移动端发布评估
+
+评估日期为 2026-12-17。以下是决策建议，仓库当前提供 Next.js 网页和 FastAPI 服务，尚未交付移动安装包。费用按官方美元标价列出，实际以注册地区为准。
+
+## 怎么选
+
+两人自用先做可添加到主屏幕的 Web 应用（PWA）。先用在线模式验证相册选择、导出和登录，再决定是否值得维护两套签名和商店版本。需要系统分享接收、应用锁或独立安装包时，先试 Android 限量分发。需要面向公众分发时再启动双端审核。
+
+| 路线 | 直接费用 | 安装和更新 | 主要限制 |
+| --- | --- | --- | --- |
+| [PWA](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable) | 无商店账号费，沿用现有域名、HTTPS 和服务器 | iPhone 从 Safari 分享菜单添加至主屏幕，Android 用兼容浏览器安装。部署后重新打开或刷新获取新页面 | 浏览器差异、登录态可能独立，首版需联网 |
+| [Android 限量分发](https://developer.android.com/developer-verification/guides/limited-distribution) | 该计划免费，最多 20 台明确授权的设备 | 使用签名 APK，用户确认安装新版，保管签名密钥 | 按地区和设备核实开发者验证、安装来源和厂商限制，不能承诺静默更新 |
+| [Google Play](https://support.google.com/googleplay/android-developer/answer/6112435?hl=en) | 25 美元一次 | AAB 提交审核，商店分阶段更新 | 2023-11-13 后注册的个人账号，至少 12 名测试者连续参加封闭测试 14 天，之后才能[申请生产权限](https://support.google.com/googleplay/android-developer/answer/14151465) |
+| 国内 Android 商店 | 按小米、华为等目标渠道分别核对主体、材料和费用 | 各渠道单独提审、灰度、更新 | 首先确认个人开发者能否发布该类应用，再决定渠道，不能套用 Google Play 报价 |
+| [iOS App Store](https://developer.apple.com/cn/programs/) | 99 美元每会员年，另计 Mac 或 macOS 构建资源及真机 | 用 [Xcode](https://developer.apple.com/support/xcode/) 构建签名并提交，商店更新 | [TestFlight](https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/) 每个构建最多测试 90 天，长期自用需持续发新版本 |
+
+按一人熟悉本项目、已有服务可用粗估，在线 PWA 首版约 2–4 人日，Android 原生容器首版另需 5–10 人日，iOS 在复用移动前端后另需 5–10 人日。估算含基础适配和真机回归，不含离线写入、推送、合规整改、设备采购、备案、审核排队和返工。双商店首年账号费合计 124 美元，之后 Apple 会员每年 99 美元。服务器、媒体存储、备份、带宽和邮件费用仍需单独核算。
+
+## 实施和更新
+
+1. Web 入口先补 manifest、192/512 像素图标、Apple 触屏图标和独立窗口模式，启动地址固定为 `/`。安装地址不能含入口凭据。保留密码登录，验证主屏与浏览器间登录状态不互通时的体验。首版不离线缓存私密 API、原图、手账和周期记录。新版就绪时等待草稿保存、上传和导出完成再邀请刷新。
+2. 安装包可先验证 Capacitor。当前 `web/src/app/timeline/[id]/page.tsx` 在运行时解析事件 ID，无法在构建时枚举私人记录。按 [Next.js 静态导出限制](https://nextjs.org/docs/app/guides/static-exports) 为移动端提供固定详情入口和运行时参数，复用 React 组件与鉴权 API，并适配安全存储、深链、分享和返回键。按 [Capacitor 配置](https://capacitorjs.com/docs/config) 内置前端资源，避免依赖开发用远程 URL。纯网页包装存在 [App Store 4.2](https://developer.apple.com/cn/app-store/review/guidelines/) 审核风险。
+3. 后端先发向后兼容的 API，保留上个客户端版本可用。沿用 `VERSION` 作为展示版本，独立递增 Android versionCode 和 iOS 构建号。按 [Android 更新要求](https://developer.android.com/google/play/app-updates) 固定应用 ID 和签名体系，私钥离线备份。原生逻辑、包内页面和权限变更发新版，服务端内容和兼容接口按后端流程发布。故障时回滚兼容服务、暂停分发并提交更高构建号的修正版。
+4. 验收覆盖 iPhone 15 Pro Max 和小米 17 Pro 横竖屏、弱网、拒绝权限、切后台、跨版本升级、退出后换账号、邮件深链、未拆礼物和互相提交遮罩、相册多选及大文件导出。商店审核使用独立虚拟情侣数据。
+
+## 权限与数据
+
+| 场景 | 首版处理 | 拒绝或不可用时 |
+| --- | --- | --- |
+| 上传图片、头像 | 使用 [Android 系统选择器](https://developer.android.com/privacy-and-security/minimize-permission-requests) 和 [iOS PhotosUI](https://developer.apple.com/documentation/photosui)，仅访问用户选中的文件 | 可取消并保留文字。不索取完整相册、文件管理或相机权限 |
+| 导出 | 系统分享或文件选择器，由用户选择保存位置 | 可直接下载或重试，不申请全盘存储 |
+| 提醒 | 首版复用邮件。推送只在用户主动开启时申请，[Android 13+ 通知授权](https://developer.android.com/develop/ui/views/notifications/notification-permission) 和 [iOS 16.4+ 主屏 Web Push](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/) 分别验证 | 应用内提醒或邮件，锁屏默认只显示通用文案，国内 Android 真机另测推送可达性 |
+| 周期 | 手工记录，不接入 HealthKit 或 Health Connect。单独说明谁可以查看、修改及接收邮件，提供撤回共享和删除路径 | 关闭后仍可用其他手账功能 |
+| 其他 | 无定位、通讯录、麦克风、短信、后台常驻或读取设备标识的需求 | 无需授权 |
+
+## 公开发行前的检查
+
+- 在境内提供 APP 互联网信息服务时，按[工信部备案通知](https://www.miit.gov.cn/zwgk/zcwj/wjfb/tz/art/2023/art_920db564162e4312916a01bed6540ad8.html)核对 APP 备案，已有网站备案号不能直接视为已办妥。按 [Apple 中国大陆信息要求](https://developer.apple.com/cn/help/app-store-connect/reference/app-information/app-and-compliance-information)核对主体和编号。登录页跑酷带公开榜单，提交前确认游戏分类、所需材料及昵称举报处置方案。可将首版移动客户端限定为私密手账，保留现有网页玩法。
+- 周期数据按敏感个人信息处理。公开运营前对照[个人信息保护法第 28–30、55 条](https://www.miit.gov.cn/jgsj/zfs/fl/art/2022/art_515a4b20c12f430eab54bb4f56d89f56.html)评估必要性、单独同意、影响评估、保存期限和撤回流程。Google Play 的[健康应用声明](https://support.google.com/googleplay/android-developer/answer/14738291)覆盖经期追踪，即使不请求系统健康权限也要按真实功能填写。
+- 现有「合上手账」保留数据。需另行明确双方共享记录、照片、备份的删除和保留规则。准备隐私政策、数据披露及删除申请流程，若支持应用内创建账号，按 [Apple](https://developer.apple.com/cn/help/app-review/guideline-reference/5-1-1-account-deletion) 和 [Google Play](https://support.google.com/googleplay/android-developer/answer/13327111?hl=en) 规则提供入口，Google Play 还需外部网页入口。

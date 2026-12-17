@@ -1,5 +1,5 @@
 // 手账文件导出：同一渲染器生成 HTML 文件、长图（750px 静态版按画布上限自适应倍率，过长自动按块分成多张 PNG）和 A5 PDF（离屏逐页截图后由 jsPDF 组装，内存按页释放）。
-// modern-screenshot / jspdf 按需动态加载；全程可用 AbortSignal 取消；交付时优先 Web Share（iPhone 存到文件/相册或发微信），否则 <a download> 下载并延迟回收对象 URL。
+// 单张照片失败时保留占位并汇总缺图提示。按需加载截图库，支持取消、系统分享和下载。
 
 import { collectJournalAssets, estimateAssetsBytes } from "./journal-assets";
 import {
@@ -98,6 +98,12 @@ async function loadScreenshot() {
   return import("modern-screenshot");
 }
 
+export function exportWarning(missing: number, notice?: string): string | undefined {
+  if (!missing) return notice;
+  const message = `有 ${missing} 张照片未能载入，已保留位置。可以稍后重新导出。`;
+  return notice ? `${message} ${notice}` : message;
+}
+
 async function exportHtml(journal: JournalOut, options: ExportOptions, name: string): Promise<ExportResult> {
   const assets = await collectJournalAssets(journal, {
     includeImages: options.includeImages,
@@ -114,7 +120,8 @@ async function exportHtml(journal: JournalOut, options: ExportOptions, name: str
   const bytes = file.size || estimateAssetsBytes(assets);
   return {
     files: [file],
-    warning: bytes > LARGE_HTML_BYTES ? `这份手账有 ${formatBytes(bytes)}，打开或发送可能要多等一会儿` : undefined,
+    warning: exportWarning(assets.failedImages.size,
+      bytes > LARGE_HTML_BYTES ? `这份手账有 ${formatBytes(bytes)}，打开或发送可能要多等一会儿` : undefined),
   };
 }
 
@@ -161,7 +168,8 @@ async function exportPng(journal: JournalOut, options: ExportOptions, name: stri
     }
     return {
       files,
-      warning: files.length > 1 ? `手账有点长，分成了 ${files.length} 张图，按编号顺序看就好` : undefined,
+      warning: exportWarning(assets.failedImages.size,
+        files.length > 1 ? `手账有点长，分成了 ${files.length} 张图，按编号顺序看就好` : undefined),
     };
   } finally {
     host.remove();
@@ -203,7 +211,10 @@ async function exportPdf(journal: JournalOut, options: ExportOptions, name: stri
     throwIfAborted(options.signal);
     options.onProgress({ label: "正在装订 PDF…" });
     const blob = pdf.output("blob");
-    return { files: [new File([blob], `${name}.pdf`, { type: "application/pdf" })] };
+    return {
+      files: [new File([blob], `${name}.pdf`, { type: "application/pdf" })],
+      warning: exportWarning(assets.failedImages.size),
+    };
   } finally {
     host.remove();
   }

@@ -2,7 +2,7 @@
 
 Creating a brand-new meeting that has not ended yet emails the partner an invite to plan it (merges into an existing
 meeting do not). Cancelling a meeting detaches its plan todos and clears their day/time; merging moves them onto the
-surviving meeting.
+surviving meeting. Rescheduling clears only slots outside the final merged dates. Lists batch event statistics.
 """
 
 from datetime import datetime
@@ -23,6 +23,7 @@ from app.services import (
     ensure_pair_meeting_session,
     meeting_creation_key,
     meeting_ranges_overlap,
+    meeting_event_stats,
     meeting_session_time_range,
     reconcile_pair_meeting_ranges,
 )
@@ -38,11 +39,6 @@ def _meeting_session_out(db: Session, meeting_session: MeetingSession) -> Meetin
     )
 
 
-def _meeting_session_sort_time(db: Session, meeting_session: MeetingSession) -> datetime:
-    started_at, _ = meeting_session_time_range(db, meeting_session.id)
-    return started_at or meeting_session.created_at
-
-
 @router.get("", response_model=list[MeetingSessionOut])
 def list_meeting_sessions(
     current_user: User = Depends(get_current_user),
@@ -50,11 +46,14 @@ def list_meeting_sessions(
 ) -> list[MeetingSessionOut]:
     pair = get_pair_for_user(db, current_user.id)
     sessions = db.execute(select(MeetingSession).where(MeetingSession.pair_id == pair.id)).scalars().all()
-    sessions.sort(
-        key=lambda item: (_meeting_session_sort_time(db, item), item.created_at, item.id),
-        reverse=True,
-    )
-    return [_meeting_session_out(db, meeting_session) for meeting_session in sessions]
+    stats = meeting_event_stats(db, pair.id)
+    result = []
+    for meeting in sessions:
+        count, start, end = stats.get(meeting.id, (0, None, None))
+        result.append(MeetingSessionOut.model_validate(meeting).model_copy(
+            update={"event_count": count, "started_at": start, "ended_at": end}
+        ))
+    return sorted(result, key=lambda item: (item.started_at or item.created_at, item.created_at, item.id), reverse=True)
 
 
 @router.post("", response_model=MeetingSessionOut, status_code=status.HTTP_201_CREATED)
@@ -121,11 +120,20 @@ def update_meeting_session(
     candidates = db.execute(select(MeetingSession).where(MeetingSession.pair_id == pair.id)).scalars().all()
     overlapping = [candidate for candidate in candidates if meeting_ranges_overlap(candidate, meeting_session)]
     canonical_id = min(overlapping, key=meeting_creation_key).id
-    reconcile_pair_meeting_ranges(db, pair.id)
-    db.commit()
-    canonical = db.get(MeetingSession, canonical_id)
+    remaining = reconcile_pair_meeting_ranges(db, pair.id)
+    canonical = next((meeting for meeting in remaining if meeting.id == canonical_id), None)
     if canonical is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Meeting merge failed")
+    if "started_on" in updates or "ended_on" in updates:
+        db.execute(
+            TodoItem.__table__.update()
+            .where(
+                TodoItem.meeting_session_id == canonical.id,
+                ~TodoItem.scheduled_on.between(canonical.started_on, canonical.ended_on),
+            )
+            .values(scheduled_on=None, start_minute=None, end_minute=None)
+        )
+    db.commit()
     return _meeting_session_out(db, canonical)
 
 
