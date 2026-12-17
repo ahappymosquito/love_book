@@ -1,6 +1,6 @@
 """Meeting route handlers for shared editable date ranges, overlap merging, automatic event classification, and cancellation.
 
-Creating a brand-new meeting that has not ended yet emails the partner an invite to plan it (merges into an existing
+Creating a brand-new meeting that has not ended yet sends email and optional push alerts (merges into an existing
 meeting do not). Cancelling a meeting detaches its plan todos and clears their day/time; merging moves them onto the
 surviving meeting. Rescheduling clears only slots outside the final merged dates. Lists batch event statistics.
 """
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.dependencies import get_current_user, get_pair_for_user
 from app.core.database import get_db
 from app.emailer import notify_meeting_planned
+from app.web_push import notify_partner
 from app.models import Event, MeetingSession, TodoItem, User
 from app.schemas import MeetingSessionCreate, MeetingSessionOut, MeetingSessionUpdate
 from app.services import (
@@ -86,6 +87,7 @@ def create_meeting_session(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Meeting merge failed")
     if is_new and canonical.ended_on is not None and canonical.ended_on >= datetime.now(MEETING_TZ).date():
         partner = counterpart(pair, current_user)
+        background.add_task(notify_partner, partner.id, f"/todo?meeting={canonical.id}")
         background.add_task(
             notify_meeting_planned,
             recipient_email=partner.email,

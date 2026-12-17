@@ -1,6 +1,6 @@
 "use client";
 
-// Capture browser install opportunities before settings opens. Refresh only an idle, persisted home screen.
+// Capture installation, synchronize opt-in notifications and refresh only an idle, persisted home screen.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookHeart, Download, Share } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +8,8 @@ import { installPlatform, isStandalone, latestBuild, safeToUpgrade, type Install
 import { readLocal } from "@/lib/browser-storage";
 import { TOKEN_KEY, useAppStore } from "@/lib/store";
 import { ConfirmDialog } from "./confirm-dialog";
+import { PushSettings } from "./push-settings";
+import { pushOwner, restorePush, stopPush } from "@/lib/push";
 
 interface InstallPrompt extends Event {
   prompt(): Promise<void>;
@@ -35,6 +37,18 @@ export function PwaProvider({ children }: { children: ReactNode }) {
   const lastInput = useRef(Date.now());
   const checking = useRef(false);
   const memoryOnly = useAppStore((s) => s.memoryOnly);
+  const userId = useAppStore((s) => s.me?.user.id);
+  const token = useAppStore((s) => s.token);
+
+  useEffect(() => {
+    if (userId && token && !memoryOnly) void restorePush(userId, token).catch(() => undefined);
+  }, [userId, token, memoryOnly]);
+
+  useEffect(() => useAppStore.subscribe((current, previous) => {
+    if (previous.token && !current.token && pushOwner()) {
+      void stopPush(previous.token).catch(() => undefined);
+    }
+  }), []);
 
   useEffect(() => {
     if (memoryOnly) toast.info("浏览器没有保存登录状态，关闭后可能需要重新登录。");
@@ -171,7 +185,8 @@ export function InstallBook({ compact = false }: { compact?: boolean }) {
       </h2>
       {!added && instructions}
       {memoryOnly && <p role="status" className="text-sm text-rose-deep">当前只在本次打开时保持登录。</p>}
-      <p className="text-sm leading-6 text-ink-soft">手账需要联网。选照片时只会读取你选择的图片，无需开启定位、麦克风或通知。</p>
+      <p className="text-sm leading-6 text-ink-soft">手账需要联网。选照片时只会读取你选择的图片，无需开启定位或麦克风。</p>
+      {process.env.NODE_ENV === "production" && <PushSettings needsHomeScreen={pwa.platform === "ios" && !pwa.standalone} />}
       {process.env.NODE_ENV === "production" && (
         <div className="flex items-center justify-between gap-3 border-t border-line/60 pt-3 text-sm text-ink-soft">
           <p role="status">{pwa.status === "available" ? "有新版，保存后重新打开即可更新。"

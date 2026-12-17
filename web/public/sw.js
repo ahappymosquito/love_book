@@ -1,6 +1,30 @@
-// Network-only page navigation. Keep private data out of Cache Storage and serve a self-contained retry page offline.
+// Network-only navigation, offline retry and private Web Push notices with same-origin, credential-free targets.
 self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
+
+function notificationPath(path) {
+  return typeof path === "string" && /^\/(timeline\/\d+|todo\?meeting=\d+|me)$/.test(path) ? path : "/timeline";
+}
+
+self.addEventListener("push", (event) => {
+  let path = "/timeline";
+  try {
+    path = notificationPath(event.data?.json()?.path);
+  } catch {
+    // Every delivery must show a notification, even without a valid destination.
+  }
+  event.waitUntil(self.registration.showNotification("Love Book", {
+    body: path === "/me" ? "这台设备可以收到手账提醒了。" : "你有一条新的手账消息。",
+    icon: "/book-192.png",
+    data: { path },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = notificationPath(event.notification.data?.path);
+  event.waitUntil(self.clients.openWindow(new URL(path, self.location.origin).href));
+});
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;

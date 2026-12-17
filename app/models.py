@@ -1,5 +1,6 @@
 """SQLAlchemy models for pair features, wrapped gifts (sender/receiver, wrap style, teaser, unwrap gate, receiver response), meeting plan todos (吃/玩/住/准备 with optional day + time slot), cycle mail reminders, private media, password sessions, and game scores.
 
+Web Push subscriptions bind a device to a user and a one-way session fingerprint.
 Retired tables (todo_restaurants, todo_candidates, todo_schedules, ai_settings, users.location_*) stay in existing
 databases untouched but no longer have models; see app.core.database for the legacy-row cleanup on todo delete.
 """
@@ -164,6 +165,17 @@ class Pair(Base):
 
     user_a: Mapped[User] = relationship(foreign_keys=[user_a_id])
     user_b: Mapped[User] = relationship(foreign_keys=[user_b_id])
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    endpoint_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    session_hash: Mapped[str] = mapped_column(String(64))
+    endpoint: Mapped[str] = mapped_column(Text)
+    p256dh: Mapped[str] = mapped_column(String(100))
+    auth: Mapped[str] = mapped_column(String(32))
 
 
 class DeviceToken(Base):

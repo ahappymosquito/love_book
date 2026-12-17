@@ -3,7 +3,7 @@
 // 约会计划（/todo，底栏“约会”）：顶部是下一次见面（标题点开共享编辑、日期、倒计时、准备进度，多次见面可切换，“再定一次”新建，新建后后端发邮件请 TA 一起排）。
 // 主体参考 Notion 日历：MeetingDayPlanner 把见面的每一天排成时间网格，点空白格就地加一件事，拖动卡片换时间；右侧是“还没排时间”的吃/玩/住、
 // “出发前要准备”清单、上次没赶上的事（可一键放进这次见面）和“一起做过的”（可写进手账）。分类只有吃 / 玩 / 住 / 准备。
-// 详情面板（手机底部弹窗盖住底边栏，桌面右侧抽屉）可改标题、分类、所属见面、哪一天几点、描述，写留言、传照片。
+// 详情面板可编辑内容和排期、写留言。只在点选时打开系统图片选择器，按顺序上传多张照片。
 // 每 8 秒后台刷新：页面隐藏时跳过、失败保留上次数据并只提示一次，用请求序号丢弃过期响应；?meeting=ID（邮件链接）直接打开那次见面。
 
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -918,15 +918,28 @@ function TodoDetailPanel({
     }
   }
 
-  async function uploadImage(file: File | null) {
-    if (!file) return;
+  async function uploadImages(files: File[]) {
+    if (!files.length || uploading) return;
+    const token = useAppStore.getState().token;
+    let uploaded = 0;
     setUploading(true);
     try {
-      await api.postTodoImage(itemId, file);
-      setPhotosOpen(true);
-      await refresh();
-    } catch {
-      return;
+      for (const file of files) {
+        if (!token || useAppStore.getState().token !== token) return;
+        try {
+          await api.postTodoImage(itemId, file);
+          uploaded += 1;
+        } catch {
+          // A single oversized image must not discard the rest of the selection.
+        }
+      }
+      if (uploaded) {
+        setPhotosOpen(true);
+        await refresh();
+      }
+      if (files.length > 1 && uploaded < files.length) {
+        toast.info(`已上传 ${uploaded} 张，还有 ${files.length - uploaded} 张没传上。`);
+      }
     } finally {
       setUploading(false);
     }
@@ -1182,10 +1195,10 @@ function TodoDetailPanel({
               <label className={cn("btn-ghost inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 font-sc text-sm focus-ring", uploading && "pointer-events-none opacity-60")}>
                 {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
                 上传照片
-                <input type="file" accept="image/*" className="sr-only" onChange={(event) => {
-                  const file = event.target.files?.[0] ?? null;
+                <input type="file" accept="image/*" multiple disabled={uploading} className="sr-only" onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
                   event.target.value = "";
-                  void uploadImage(file);
+                  void uploadImages(files);
                 }} />
               </label>
               <button type="button" onClick={() => setConfirmDelete(true)} className="grid h-11 w-11 place-items-center rounded-xl text-ink-muted hover:bg-ink/5 hover:text-rose-deep focus-ring" aria-label="删除这件事">

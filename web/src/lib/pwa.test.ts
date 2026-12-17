@@ -1,4 +1,4 @@
-// Test the real install files, offline worker, mobile update policy and device-session boundaries without a browser.
+// Test the install files, offline and push worker, mobile updates and device-session boundaries without a browser.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -90,6 +90,27 @@ it("only intercepts same-origin page navigations and keeps the offline fallback 
   expect(html).toContain("重新打开");
   expect(html).not.toContain("private");
   expect(fetch).toHaveBeenCalledWith(expect.anything(), { cache: "no-store" });
+});
+
+it("keeps push content generic and opens only supported internal routes", async () => {
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const showNotification = vi.fn().mockResolvedValue(undefined);
+  const openWindow = vi.fn().mockResolvedValue(undefined);
+  const self = {
+    location: { origin: "https://book.test" }, registration: { showNotification }, clients: { openWindow },
+    addEventListener: (type: string, fn: (event: unknown) => void) => { handlers[type] = fn; },
+  };
+  runInNewContext(readFileSync("public/sw.js", "utf8"), { self, URL });
+  const waitUntil = vi.fn();
+  handlers.push({ data: { json: () => ({ path: "/timeline/7", body: "secret" }) }, waitUntil });
+  expect(showNotification).toHaveBeenCalledWith("Love Book", expect.objectContaining({
+    body: "你有一条新的手账消息。", data: { path: "/timeline/7" },
+  }));
+  for (const path of ["/todo?meeting=9", "/timeline/7", "/me", "//other.test/", "/timeline?token=x"]) {
+    handlers.notificationclick({ notification: { data: { path }, close: vi.fn() }, waitUntil });
+    const safe = path.startsWith("//") || path.includes("token") ? "/timeline" : path;
+    expect(openWindow).toHaveBeenLastCalledWith("https://book.test" + safe);
+  }
 });
 
 it("restores the previous session, validates new credentials separately, and clears on logout", async () => {

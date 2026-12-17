@@ -1,6 +1,6 @@
 """Event routes for CRUD, wrapped gifts (wrap / open / receiver response), meeting classification, notifications, and legacy receipt links.
 
-The timeline batches event summaries. Mutations commit before the frontend reloads the event.
+The timeline batches event summaries. Mutations commit before email and opt-in device alerts.
 Gift images go through the shared upload helper, which deletes written files if any later step or the commit fails.
 Gift emails never carry title, message, teaser or images. Legacy `gift_received` events stay readable and editable
 the old way; new gifts are created only through `POST /events/gifts/wrap`.
@@ -49,6 +49,7 @@ from app.services import (
     meeting_date_for_values,
 )
 from app.storage import build_image_storage_keys
+from app.web_push import notify_partner
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -67,6 +68,7 @@ def _queue_event_notification(
     other: User,
     content_unlocked: bool,
 ) -> None:
+    background.add_task(notify_partner, other.id, f"/timeline/{event.id}")
     background.add_task(
         notify_event_created,
         recipient_email=other.email,
@@ -243,6 +245,7 @@ def wrap_gift(
 
     db.refresh(event)
     detail = event_detail(db, event, current_user, pair)
+    background.add_task(notify_partner, receiver.id, f"/timeline/{event.id}")
     background.add_task(
         notify_gift_wrapped,
         recipient_email=receiver.email,
@@ -274,6 +277,7 @@ def open_gift(
     db.refresh(event)
     sender = db.get(User, event.creator_id)
     if sender is not None:
+        background.add_task(notify_partner, sender.id, f"/timeline/{event.id}")
         background.add_task(
             notify_gift_opened,
             recipient_email=sender.email,

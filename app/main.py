@@ -1,4 +1,4 @@
-"""FastAPI factory exposing build identity, product routes (including gift wrap and journal export), and resilient habit and cycle reminder loops.
+"""FastAPI factory exposing build identity, product routes, opt-in Web Push and habit/cycle reminder loops.
 
 Each daily reminder scan (blocking DB + SMTP) runs in a worker thread with its own session so it never
 stalls the event loop. Startup warns, or refuses in production, when ADMIN_KEY is still the default.
@@ -20,6 +20,7 @@ from app.core.database import SessionLocal, init_db
 from app.cycle_reminders import scan_cycle_reminders, seconds_until_next_cycle_reminder
 from app.habits import reminder_target_date, scan_habit_reminders, seconds_until_next_reminder
 from app.version import APP_GIT_SHA, APP_VERSION
+from app.web_push import router as push_router
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +96,7 @@ def create_app() -> FastAPI:
     app.include_router(admin_auth.router)
     app.include_router(admin.router)
     app.include_router(auth.router)
+    app.include_router(push_router)
     app.include_router(game.router)
     app.include_router(habits.router)
     app.include_router(cycles.router)

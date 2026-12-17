@@ -1,4 +1,4 @@
-"""Content route handlers for comments, reactions, local image storage, and filtered image downloads.
+"""Comment routes with opt-in device alerts, reactions, local image storage and filtered downloads.
 
 A wrapped gift's receiver cannot comment or upload (409) until it is opened, its media stays hidden from them,
 and comment emails to a receiver of a still-wrapped gift use the content-free variant.
@@ -23,6 +23,7 @@ from app.api.image_uploads import discard_media_files, discard_media_on_error, s
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.emailer import notify_comment_created
+from app.web_push import notify_partner
 from app.media import MediaProcessingError, make_image_thumbnail
 from app.media_remote import remote_media_response
 from app.models import Comment, CommentReaction, Image, User
@@ -93,6 +94,7 @@ def create_comment(
     content_unlocked = submission_state(db, event, other, pair).unlocked and not gift_masked_for(event, other)
     db.commit()
     db.refresh(comment)
+    background.add_task(notify_partner, other.id, f"/timeline/{event.id}")
     background.add_task(
         notify_comment_created,
         recipient_email=other.email,

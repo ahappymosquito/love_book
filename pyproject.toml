@@ -15,6 +15,7 @@ uvicorn = { version = "0.47.0", extras = ["standard"] }
 pillow = "12.2.0"
 httpx = "0.28.1"
 argon2-cffi = "25.1.0"
+pywebpush = "^2.5.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "9.0.3"

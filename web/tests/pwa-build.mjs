@@ -1,4 +1,4 @@
-// Verify production PWA headers, assets and build synchronization over an ephemeral loopback-only Next server.
+// Verify production PWA assets and the update marker across all loaded chunks, using an ephemeral loopback Next server.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -39,14 +39,17 @@ async function verify() {
   await (await get("/sw.js", /javascript/)).text();
   const { build } = await (await get("/pwa-build", /application\/json/)).json();
   assert.equal(build, (await readFile(".next/BUILD_ID", "utf8")).trim());
-  const layout = html.match(/src="(\/_next\/static\/chunks\/app\/layout-[^"]+\.js)"/)?.[1];
-  assert.ok(layout);
-  assert.ok((await (await get(layout, /javascript/)).text()).includes(build), "stale client build marker");
+  const chunks = Array.from(html.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g), (match) => match[1]);
+  const sources = await Promise.all(chunks.map(async (src) => (await get(src, /javascript/)).text()));
+  assert.ok(sources.some((source) => source.includes("/pwa-build") && source.includes(build)), "stale client build marker");
   console.log("Manifest, launcher icons, worker and build marker passed.");
 }
 
 try {
   await verify();
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
 } finally {
   if (server.listening) {
     server.close();

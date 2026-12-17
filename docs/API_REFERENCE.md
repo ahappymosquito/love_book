@@ -7,6 +7,15 @@
 > 🗄️ **媒体存储**：图片原图和缩略图写入 `MEDIA_ROOT`，数据库只保存相对 `storage_key`；旧 `images.data` / `images.thumb_data` 记录仍可回退读取。升级前已有的 `voices` 表和媒体文件会原样保留为不可达备份，不再通过产品接口读取。
 > 🏷️ **版本与镜像**：根目录 `VERSION` 是前后端唯一应用版本；普通提交只验证，只有与它一致的 `vX.Y.Z` 标签才发布同版本 GHCR 镜像。完整流程见 [`VERSIONING.md`](VERSIONING.md)。
 
+## 设备通知
+
+以下接口均要求 Bearer 登录。每台设备单独选择是否订阅，通知正文不含用户内容。
+
+- `GET /push/key` 返回 VAPID 公钥 `public_key`。首次访问时自动在持久卷内生成签名密钥。
+- `PUT /push/subscription` 接收系统提供的 `endpoint`、`p256dh`、`auth`，按端点绑定本人及本次会话。成功返回 204。
+- `DELETE /push/subscription` 接收 `endpoint`，只移除本人订阅，返回 204。
+- `POST /push/test` 接收 `endpoint`，仅正式环境向本人当前会话已绑定的设备发送一条测试提醒。204 表示推送服务已接收。
+
 ## 功能概览
 
 - 管理端一次创建一对用户，并返回两个入口 token，支持默认永久有效或指定过期时间。
