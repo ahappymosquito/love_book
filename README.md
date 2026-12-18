@@ -2,7 +2,7 @@
 
 Love Book 是给两个人共同使用的私密生活手账：把日常和见面收进一本可以翻的手账，给对方包礼物，共同记录一次约会，翻看彼此的档案和重要日子。
 
-![Version](https://img.shields.io/badge/version-0.17.0-cc6677)
+![Version](https://img.shields.io/badge/version-0.18.0-cc6677)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB)
 ![Next.js](https://img.shields.io/badge/Next.js-15-black)
 
@@ -25,10 +25,11 @@ Love Book 是给两个人共同使用的私密生活手账：把日常和见面�
 
 ## 快速开始
 
-环境要求：Python 3.11+、Poetry 2.2+、Node.js 22+。
+新电脑可按 [Windows 换机清单](docs/DEVELOPMENT.md#windows-换机清单) 准备。建议与 CI 一致，使用 Python 3.13、Poetry 2.2.1 和 Node.js 22。
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# 首次启动前核对 .env 中的 DATABASE_URL，独立开发保留默认 SQLite。
 .\start_dev.bat --install
 ```
 
@@ -70,6 +71,12 @@ love_book/
 | AI 开发约定 | [AGENTS.md](AGENTS.md) |
 
 ## 版本变化
+
+### 0.18.0 · 2026-12-19
+
+- 两人可以分次记录约会，再把照片、行程和心情汇总到同一篇手账。
+- 从“我们”查看双方档案，从首页查找往年小事、查看纪念日和节日惊喜。
+- 按月选照片，为这一年做一张回忆长图。
 
 ### 0.17.0 · 2026-12-17
 

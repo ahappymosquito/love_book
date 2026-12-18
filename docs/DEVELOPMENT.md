@@ -2,6 +2,21 @@
 
 移动端方案、分发成本、更新和权限见[移动端发布评估](MOBILE_RELEASE.md)。
 
+## Windows 换机清单
+
+1. 安装 Git、Python 3.13、Poetry 2.2.1 和 Node.js 22（含 npm），与 CI 保持一致。要推送代码时，在新机登录 GitHub 并配置 Git 提交姓名和邮箱。
+2. 克隆仓库，在新的工作目录中准备本地配置。
+
+   ```powershell
+   git clone https://github.com/ahappymosquito/love_book.git
+   Set-Location love_book
+   if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+   ```
+
+3. 独立开发保留 `DATABASE_URL=sqlite:///./pair_events.db`，将 `MEDIA_ROOT` 设为 `./media`，清空 `SMTP_HOST`、`SMTP_USER` 和 `SMTP_PASS`。检查系统环境变量有无覆盖这些值。旧机的 `.env` 可能指向共享数据库，后端启动会执行迁移和旧数据清理，先核对目标再运行 `.\start_dev.bat --install`。
+4. 如需延续本地数据，停掉旧机开发服务后，把本地 SQLite 文件和对应的 `MEDIA_ROOT` 目录一起安全转移。使用远程数据库时，另查旧机是否有仅保存在本地的上传文件。换开发机无需迁移生产数据库或服务器媒体卷。配置和凭据通过受保护的渠道单独传递，勿提交到 Git。
+5. 如需从新机发布，在新机配置 GitHub CLI 和 OpenSSH，按 [部署说明](DEPLOYMENT.md) 设置 `cn-ts3`、`cn` 的访问权限。先验证 `gh auth status` 和 `python scripts/deploy_host.py check --host cn-ts3`，再停用旧机凭据。开发依赖、构建缓存和虚拟环境均可重建。
+
 ## 时间线回归检查
 
 - `poetry run pytest tests/test_timeline_queries.py tests/test_todo_plan.py` 在 SQLite 上检查 100 条事件与 100 次见面的列表请求（每个接口至多 12 次 SELECT）、首图顺序、双方解锁以及见面改期和合并后的排期。查询次数包含鉴权，不代表线上耗时。

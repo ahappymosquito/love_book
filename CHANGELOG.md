@@ -4,6 +4,8 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-19
+
 ### Added
 
 - 约会页引导双方分次保存吃住、行程、照片和心情，汇总为一篇见面手账并允许继续补写。行程计划独立保留。
