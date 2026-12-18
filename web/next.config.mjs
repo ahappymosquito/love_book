@@ -1,4 +1,4 @@
-// Use the same per-build identifier in the app and update probe, even between releases with the same VERSION.
+// Share the app build ID with the update probe, disable caching for PWA entry points and use standard Next.js asset handling.
 import { randomUUID } from "node:crypto";
 
 const build = process.env.LOVE_BOOK_WEB_BUILD ??= randomUUID();
@@ -14,7 +14,6 @@ const nextConfig = {
     }));
   },
   reactStrictMode: true,
-  transpilePackages: ["three"],
 };
 
 export default nextConfig;

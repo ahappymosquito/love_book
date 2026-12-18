@@ -1,6 +1,6 @@
-// Shared book filters, character cards and yearbook projection. All dates use the Shanghai calendar.
+// Shared book filters, two-person illustrated profile selection and yearbook projection. All dates use the Shanghai calendar.
 import { shanghaiDateKey } from "./dates";
-import type { EventSummary } from "./types";
+import type { EventSummary, MeOut } from "./types";
 import type { JournalMonth, JournalOut } from "./journal-types";
 
 export interface Card {
@@ -12,6 +12,20 @@ export interface Card {
   other: string;
 }
 export type Cards = { mine: Card; partner: Card; lulu_user_id: number };
+
+export const companions = [
+  { id: "lulu", name: "噜噜" },
+  { id: "lumei", name: "撸妹" },
+] as const;
+
+export type Companion = typeof companions[number]["id"];
+
+export function companionProfile(id: Companion, me: MeOut, cards: Cards) {
+  const mine = (id === "lulu") === (cards.lulu_user_id === me.user.id);
+  const member = mine ? me.user : me.counterpart;
+  return { mine, name: member.display_name, card: mine ? cards.mine : cards.partner };
+}
+
 export type SpecialDay = {
   day: string;
   kind: "custom" | "birthday" | "week" | "hundred" | "month" | "year" | "festival";

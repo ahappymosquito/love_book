@@ -1,68 +1,240 @@
-/* Solid, softly lit character stage and picture selector using the original two-character HuaPet artwork. */
-.scene {
-  --light: var(--lb-peach);
-  position: relative;
-  isolation: isolate;
-  background: radial-gradient(ellipse at 50% 42%, oklch(var(--lb-surface)) 10%, oklch(var(--light) / .15) 76%), oklch(var(--lb-surface-solid));
+/* HuaPet's two hand-drawn portraits share a gingham picnic blanket. The selected name opens the matching paper profile. */
+.layout {
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.scene[data-pet="lumei"] { --light: var(--lb-rose); }
+.scene {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  padding: clamp(1rem, 2.2vw, 1.75rem) clamp(.75rem, 3vw, 2rem) 1.35rem;
+  background:
+    radial-gradient(circle, oklch(var(--lb-peach) / .19) 1px, transparent 1.5px) center / 20px 20px,
+    linear-gradient(oklch(var(--lb-peach) / .075), transparent 45%),
+    oklch(var(--lb-surface-solid));
+}
 
+/* The blanket sits underneath the feet. Its scallops scale separately from the characters. */
 .scene::before {
   content: "";
   position: absolute;
-  inset: 0;
   z-index: -1;
-  background: radial-gradient(oklch(var(--light) / .24) 1px, transparent 1.5px) center / 22px 22px;
-  mask-image: radial-gradient(ellipse, transparent 36%, black 90%);
+  inset: auto 0 0;
+  height: 34%;
+  background:
+    linear-gradient(90deg, oklch(var(--lb-rose) / .085) 50%, transparent 50%) 0 0 / 24px 24px,
+    linear-gradient(oklch(var(--lb-rose) / .085) 50%, transparent 50%) 0 0 / 24px 24px,
+    oklch(var(--lb-surface-solid));
+  mask:
+    radial-gradient(13px 10px at 50% 100%, black 98%, transparent) top / 25px 10px repeat-x,
+    linear-gradient(black, black) bottom / 100% calc(100% - 9px) no-repeat;
 }
 
-.turntable {
+.days {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  margin-bottom: clamp(.85rem, 2vw, 1.75rem);
+  color: oklch(var(--lb-ink-soft));
+  font-size: 1.06rem;
+}
+
+.days strong {
+  font-size: 1.4rem;
+  color: oklch(var(--lb-rose-strong));
+  font-variant-numeric: tabular-nums;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3%;
   position: relative;
-  height: clamp(16rem, 40dvh, 30rem);
-  max-height: 112vw;
+  margin-inline: auto;
+  width: min(100%, 32rem);
 }
 
-.plinth {
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  border-radius: 1.5rem;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.figure {
+  display: block;
+  position: relative;
+  width: 97%;
+  aspect-ratio: 674 / 887;
+  transform-origin: center bottom;
+  transform: scale(.9);
+  transition: transform var(--lb-motion-layout) var(--lb-ease-out);
+}
+
+/* The 1774 × 887 source has a transparent gap between the characters. Center a 674px window on each face. */
+.figure img {
+  object-fit: cover;
+  object-position: 14% center;
+  user-select: none;
+}
+
+.choice[data-pet="lumei"] .figure img { object-position: 81.7% center; }
+
+.choice::before {
+  content: "";
   position: absolute;
-  left: 50%;
-  bottom: 1%;
-  transform: translateX(-50%);
-  width: min(66%, 21rem);
-  height: 11%;
+  bottom: 3.4rem;
+  width: 83%;
+  height: 8%;
   border-radius: 50%;
-  background: radial-gradient(ellipse, oklch(var(--lb-ink) / .23), oklch(var(--light) / .24) 55%, oklch(var(--lb-surface)) 70%);
-  box-shadow: 0 .5rem 0 oklch(var(--light) / .26), 0 .8rem 1.2rem oklch(var(--lb-ink) / .08);
+  background: radial-gradient(ellipse, oklch(var(--lb-scene-shadow) / .2), transparent 70%);
 }
 
-.portrait {
-  background: url("/pets/huapet-pair.png") 10% 50% / auto 100% no-repeat;
+.choice[aria-checked="true"] .figure { transform: scale(1); }
+
+.name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 2.75rem;
+  width: min(100%, 7rem);
+  margin-top: 1rem;
+  padding: .375rem .625rem;
+  border-radius: 1.3rem;
+  border: 1px solid oklch(var(--lb-line));
+  color: oklch(var(--lb-ink-soft));
+  background: oklch(var(--lb-surface));
+  font-size: 1.08rem;
+  font-weight: 700;
+  box-shadow: 0 3px 0 oklch(var(--lb-ink) / .06);
+  transition: background-color var(--lb-motion-fast), border-color var(--lb-motion-fast);
 }
 
-.portrait[data-pet="lumei"] { background-position-x: 86%; }
+.choice[aria-checked="true"] .name {
+  background: oklch(var(--lb-surface-elevated));
+  color: oklch(var(--lb-rose-strong));
+  border: 2px solid oklch(var(--lb-rose) / .8);
+  box-shadow: 0 3px 0 oklch(var(--lb-rose) / .24);
+}
 
-.standin {
+.doodles {
+  pointer-events: none;
   position: absolute;
+  inset: 0;
+}
+
+.flower, .star, .heart {
+  position: absolute;
+  width: clamp(1.1rem, 5%, 1.75rem);
+  height: auto;
+}
+
+.flower {
+  top: 9%;
+  left: 1%;
+  color: oklch(var(--lb-rose) / .7);
+  fill: oklch(var(--lb-rose) / .14);
+  transform: rotate(-18deg);
+}
+
+.star {
+  top: 2%;
+  right: 5%;
+  color: oklch(var(--lb-peach));
+  fill: oklch(var(--lb-peach) / .25);
+}
+
+.heart {
   left: 50%;
-  transform: translateX(-50%);
-  bottom: 5%;
-  height: 90%;
-  aspect-ratio: .76;
-  background-position-x: 17%;
+  top: 15%;
+  transform: translateX(-50%) rotate(11deg);
+  color: oklch(var(--lb-rose));
+  fill: oklch(var(--lb-rose) / .32);
 }
 
-.standin[data-pet="lumei"] { background-position-x: 79%; }
-
-.option {
-  background-color: oklch(var(--lb-surface-solid));
-  border-color: oklch(var(--lb-line) / .75);
+.profile {
+  position: relative;
+  overflow-wrap: anywhere;
 }
 
-.option[aria-pressed="true"] {
-  border-color: oklch(var(--lb-rose));
-  box-shadow: 0 4px 0 oklch(var(--lb-rose) / .18);
+.profile::before {
+  content: "";
+  display: block;
+  position: absolute;
+  top: -.35rem;
+  left: calc(50% - 2rem);
+  width: 4rem;
+  height: .85rem;
+  transform: rotate(-3deg);
+  background: repeating-linear-gradient(125deg, oklch(var(--lb-peach) / .55) 0 5px, oklch(var(--lb-peach) / .35) 5px 10px);
 }
 
-@media (min-width: 1024px) {
-  .turntable { height: clamp(21rem, 51dvh, 36rem); }
+.bio, .entries dd {
+  color: oklch(var(--lb-ink));
+  line-height: 1.85;
+  white-space: pre-wrap;
+  min-width: 0;
+}
+
+.bio {
+  margin-top: 1.25rem;
+  border-radius: 1rem;
+  padding: .75rem 1rem;
+  background: oklch(var(--lb-peach) / .12);
+}
+
+.entries {
+  margin-top: 1rem;
+}
+
+.entries > div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: .75rem;
+  align-items: baseline;
+  border-top: 1px dashed oklch(var(--lb-line) / .85);
+  padding: .95rem 0;
+}
+
+.entries dt {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: oklch(var(--lb-ink-soft));
+  font-size: .9rem;
+}
+
+.entries dt svg { color: oklch(var(--lb-rose-strong)); }
+
+.empty {
+  margin-top: 1.25rem;
+  padding: 1rem 1.25rem;
+  border-radius: 1rem;
+  color: oklch(var(--lb-ink-soft));
+  font-size: .925rem;
+  line-height: 1.85;
+  background: oklch(var(--lb-peach) / .12);
+}
+
+@media (min-width: 1024px), (min-width: 740px) and (max-height: 540px) {
+  .layout { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); }
+}
+
+@media (max-width: 380px) {
+  .entries > div { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+}
+
+@media (hover: hover) {
+  .choice[aria-checked="false"]:hover .figure { transform: scale(.94); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .figure, .name { transition: none; }
 }

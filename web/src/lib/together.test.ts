@@ -1,9 +1,28 @@
-// Behavioral coverage for privacy-filtered lookup, Shanghai anniversaries, character-safe lookup and annual photo curation.
+// Check two-sided HuaPet profile selection, privacy-filtered lookup, Shanghai dates and annual photo curation.
 import { describe, expect, it } from "vitest";
-import { findMemories, initialPicks, selectedJournal, type Yearbook } from "./together";
-import type { EventSummary } from "./types";
+import { companionProfile, findMemories, initialPicks, selectedJournal, type Card, type Yearbook } from "./together";
+import type { EventSummary, MeOut } from "./types";
 import type { JournalEntry, JournalOut } from "./journal-types";
 import { renderJournalDocument } from "./journal-render";
+
+describe("双人选角", () => {
+  const a = { id: 3, display_name: "小橘", email: "a@example.test" };
+  const b = { id: 4, display_name: "小莓", email: "b@example.test" };
+  const first = { food: "不吃辣" } as Card;
+  const second = { likes: "草莓" } as Card;
+  it("keeps Lulu and Lumei in the same order for both partners", () => {
+    const cards = { lulu_user_id: a.id, mine: first, partner: second };
+    const me = { user: a, counterpart: b } as MeOut;
+    expect(companionProfile("lulu", me, cards)).toEqual({ name: "小橘", mine: true, card: first });
+    expect(companionProfile("lumei", me, cards)).toEqual({ name: "小莓", mine: false, card: second });
+  });
+  it("only offers editing for the signed-in member and keeps private account fields out of the portrait", () => {
+    const cards = { lulu_user_id: a.id, mine: second, partner: first };
+    const me = { user: b, counterpart: a } as MeOut;
+    expect(companionProfile("lulu", me, cards)).toEqual({ name: "小橘", mine: false, card: first });
+    expect(companionProfile("lumei", me, cards)).toEqual({ name: "小莓", mine: true, card: second });
+  });
+});
 
 function memory(id: number, overrides: Partial<EventSummary> = {}) {
   return {

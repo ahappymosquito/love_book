@@ -7,12 +7,12 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 ### Added
 
 - 约会页引导双方分次保存吃住、行程、照片和心情，汇总为一篇见面手账并允许继续补写。行程计划独立保留。
-- “我们”选角页展示参考 HuaPet 双人原画搭建的立体角色与本人维护的档案。旧习惯入口跳转到这里，停用习惯提醒，保留旧数据。撤下每日问答和日期投票。
+- “我们”选角页同屏展示参考 HuaPet 原画绘制的噜噜与撸妹 2D 插画，点选角色或名字查看档案。旧习惯入口跳转到这里，停用习惯提醒，保留旧数据。撤下每日问答和日期投票。
 - 跨月搜索、那年今天、生日与自定义纪念日、整周、每百天、整月、周年、520/1314 天、农历和公历节日、首页合并弹窗、可扩展节日惊喜、年度选片与长图。
 
 ### Operations
 
-- 前端按锁文件安装 Three.js，后端 Poetry 环境需包含 `lunar-python`。启动建表包含 `member_cards`、`character_profiles`、`meeting_notes`、`keepsakes`、`year_selections` 和兼容旧回答的 `question_days`。已有投票和习惯数据不清理。约会照片写在 `MEDIA_ROOT/meeting/images/`，汇总沿用同一份媒体文件。
+- 前端选角页使用本地透明插画，已移除 Three.js 依赖。后端 Poetry 环境需包含 `lunar-python`。启动建表包含 `member_cards`、`character_profiles`、`meeting_notes`、`keepsakes`、`year_selections` 和兼容旧回答的 `question_days`。已有投票和习惯数据不清理。约会照片写在 `MEDIA_ROOT/meeting/images/`，汇总沿用同一份媒体文件。
 
 ## [0.17.0] - 2026-12-17
 
