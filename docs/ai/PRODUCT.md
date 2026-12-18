@@ -14,7 +14,7 @@ The product gives two people a private shared place to write events, exchange co
 
 Meeting sessions remain an internal counting and grouping model rather than a visible form concept. Each meeting owns an inclusive Beijing-time date range; all pair events inside it are classified automatically, while marking an unmatched event creates a same-title single-day range. Either partner can click the meeting title to edit its title, start date, and end date in one responsive dialog. Overlapping ranges merge into the earliest-created meeting and keep that meeting's title, cancellation removes the whole range and reclassifies affected events, and event content permissions and independent event titles remain unchanged.
 
-The final navigation item opens `/us`. Both 2D HuaPet characters are visible at once. Tapping a character or name opens the corresponding partner's profile. Only the owner can edit it. Pair member A is 噜噜 on the left and member B is 撸妹 on the right. Settings remain available from the top avatar. Old habit links redirect here and no habit reminders are scheduled.
+The final navigation item opens `/us`. Both characters appear together using HuaPet's original artwork. Tapping a character or name opens the corresponding partner's profile. Only the owner can edit it. Pair member A is 噜噜 on the left and member B is 撸妹 on the right. Settings remain available from the top avatar. Old habit links redirect here and no habit reminders are scheduled.
 
 Timeline's relationship quote keeps anniversary or festival copy on first load, then rotates ordinary pair/default quotes instantly from a five-item in-memory queue. The queue refills quietly when two items remain so repeated taps do not wait for network or holiday aggregation.
 

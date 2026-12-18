@@ -1,4 +1,4 @@
-/* HuaPet's two hand-drawn portraits share a gingham picnic blanket. The selected name opens the matching paper profile. */
+/* Frame each character from HuaPet's original pair.png and highlight the selected profile on the picnic blanket. */
 .layout {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -77,14 +77,15 @@
   transition: transform var(--lb-motion-layout) var(--lb-ease-out);
 }
 
-/* The 1774 × 887 source has a transparent gap between the characters. Center a 674px window on each face. */
+/* In the original 1774 × 887 artwork the full silhouettes center at x=531 and x=1222.
+   Position each 674px window within the remaining 1100px of horizontal space. */
 .figure img {
   object-fit: cover;
-  object-position: 14% center;
+  object-position: 17.6% center;
   user-select: none;
 }
 
-.choice[data-pet="lumei"] .figure img { object-position: 81.7% center; }
+.choice[data-pet="lumei"] .figure img { object-position: 80.5% center; }
 
 .choice::before {
   content: "";
