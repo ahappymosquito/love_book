@@ -1,4 +1,4 @@
-"""Event routes for CRUD, wrapped gifts (wrap / open / receiver response), meeting classification, notifications, and legacy receipt links.
+"""Event CRUD, protected daily questions, linked dates, wrapped gifts, meetings and notifications.
 
 The timeline batches event summaries. Mutations commit before email and opt-in device alerts.
 Gift images go through the shared upload helper, which deletes written files if any later step or the commit fails.
@@ -11,10 +11,11 @@ created this way for a still-wrapped gift gets a neutral title so the receiver c
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Response, UploadFile, status
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_pair_for_user
+from app.together_models import Keepsake, QuestionDay
 from app.api.image_uploads import discard_media_on_error, save_uploaded_image
 from app.core.config import get_settings
 from app.core.database import delete_legacy_voice_rows, get_db
@@ -365,6 +366,10 @@ def update_event(
     event = ensure_pair_event(db, event_id, pair)
     updates = payload.model_dump(exclude_unset=True)
     classification_update_only = set(updates) <= {"meeting_session_id"}
+    if (set(updates) - {"meeting_session_id", "event_kind"} or updates.get("event_kind") in GIFT_EVENT_KINDS) and db.scalar(
+        select(QuestionDay.day).where(QuestionDay.event_id == event.id)
+    ):
+        raise HTTPException(409, "每日问题的题面、日期和互看方式不能修改")
     if event.creator_id != current_user.id and not classification_update_only:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the creator can update this event")
 
@@ -425,6 +430,8 @@ def update_event(
 
     for field, value in updates.items():
         setattr(event, field, value)
+    if "occurred_at" in updates:
+        db.execute(update(Keepsake).where(Keepsake.event_id == event.id).values(day=event_date))
     db.flush()
     db.commit()
     db.refresh(event)
@@ -442,6 +449,8 @@ def delete_event(
     if event.creator_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the creator can delete this event")
     delete_legacy_voice_rows(db, event.id)
+    db.execute(delete(QuestionDay).where(QuestionDay.event_id == event.id))
+    db.execute(delete(Keepsake).where(Keepsake.event_id == event.id))
     db.execute(
         update(LoveReceipt)
         .where(LoveReceipt.timeline_event_id == event.id)

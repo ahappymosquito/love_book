@@ -1,4 +1,4 @@
-"""Shared pair/event/quote logic, wrapped-gift state and receiver masking, email normalization, token-expiry checks, and entry-token selection for notification links.
+"""Pair timelines, daily question metadata, milestone and holiday messages, gift masking and notification helpers.
 
 Timeline lists batch submissions, photo metadata and meeting statistics without reading legacy image blobs.
 A wrapped gift is masked for its receiver in every event serialization (empty title, no description, images or
@@ -32,6 +32,8 @@ from app.schemas import (
 )
 from app.media_remote import remote_media_enabled
 from app.storage import media_file_exists
+from app.special_days import festivals, personal_days, yearly
+from app.together_models import Keepsake, QuestionDay
 
 COMMENT_REACTION_TYPES = ("like", "dislike")
 CHINA_TZ = timezone(timedelta(hours=8))
@@ -76,6 +78,11 @@ def days_together(started_on: date, today: date) -> int:
 def anniversary_items(started_on: date, today: date) -> list[ReminderItem]:
     days = days_together(started_on, today)
     items: list[ReminderItem] = []
+    if days % 100 == 0:
+        items.append(ReminderItem(type="anniversary", label=f"{days} 天", message=f"今天是我们在一起的第 {days} 天。"))
+    if today.year > started_on.year and yearly(today.year, started_on.month, started_on.day) == today:
+        years = today.year - started_on.year
+        items.append(ReminderItem(type="anniversary", label=f"{years} 周年", message=f"相爱 {years} 周年快乐！"))
     if days == 520:
         items.append(
             ReminderItem(type="anniversary", label="520 天", message="一起走到第 520 天，今天要把爱说得更大声。")
@@ -86,7 +93,7 @@ def anniversary_items(started_on: date, today: date) -> list[ReminderItem]:
         )
 
     month_delta = (today.year - started_on.year) * 12 + today.month - started_on.month
-    if month_delta > 0 and today.day == started_on.day:
+    if month_delta > 0 and month_delta % 12 and today.day == started_on.day:
         items.append(
             ReminderItem(
                 type="anniversary",
@@ -163,6 +170,12 @@ def build_anniversary(db: Session, pair: Pair) -> AnniversaryOut:
     holiday_items, holiday_name = fetch_holiday_item(today)
     ann_items = anniversary_items(started_on, today)
     festival_items = love_festival_items(today, holiday_name)
+    for special in personal_days(db, pair, today.year, only=today):
+        if special.day == today:
+            ann_items.append(ReminderItem(type="anniversary", label=special.label, message=f"今天是{special.label}。"))
+    for day, label in festivals(today.year):
+        if day == today and not any(label in item.label or item.label in label for item in festival_items + holiday_items):
+            festival_items.append(ReminderItem(type="love_festival", label=label, message=f"今天是{label}，一起留个纪念吧。"))
 
     if ann_items:
         message = " ".join(item.message or item.label for item in ann_items)
@@ -367,7 +380,16 @@ def reconcile_pair_meeting_ranges(db: Session, pair_id: int) -> list[MeetingSess
                 .where(TodoItem.meeting_session_id == merged.id)
                 .values(meeting_session_id=canonical.id)
             )
+            saved = db.scalar(select(Keepsake).where(Keepsake.meeting_id == merged.id))
+            if saved:
+                if db.scalar(select(Keepsake).where(Keepsake.meeting_id == canonical.id)):
+                    db.delete(saved)
+                else:
+                    saved.meeting_id = canonical.id
+                db.flush()
             db.delete(merged)
+        if len(component) > 1 or db.is_modified(canonical):
+            db.execute(Keepsake.__table__.update().where(Keepsake.meeting_id == canonical.id).values(day=canonical.started_on))
         canonical_meetings.append(canonical)
 
     db.flush()
@@ -734,7 +756,8 @@ def _event_summary(
 
 def event_detail(db: Session, event: Event, user: User, pair: Pair) -> EventDetail:
     summary = event_summary(db, event, user, pair)
-    return EventDetail(**summary.model_dump(), contents=visible_contents(db, event, user, pair))
+    day = db.scalar(select(QuestionDay.day).where(QuestionDay.event_id == event.id))
+    return EventDetail(**summary.model_dump(), question_day=day, contents=visible_contents(db, event, user, pair))
 
 
 def ensure_comment_visible(db: Session, comment_id: int, user: User, pair: Pair) -> Comment:

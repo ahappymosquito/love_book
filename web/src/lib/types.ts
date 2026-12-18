@@ -1,4 +1,4 @@
-// Shared TypeScript contracts for authentication, runner rankings, timelines (including wrapped gifts the sender seals and the receiver unwraps; legacy gift_received rows read as already-opened gifts), profiles, meetings, quotes, habits, the meeting todo plan (one-tap completion, write into the journal), cycles (prediction dates may be null before the first period record), the cycle mail reminder, and reminders.
+// Shared contracts for identity, daily questions, timelines, gifts, journal planning, habits, cycles, reminders and runner rankings.
 
 export type VisibilityMode = "public" | "mutual_submit";
 export type EventKind = "memory" | "offline_meeting" | "gift" | "gift_received";
@@ -126,6 +126,7 @@ export interface ContentsOut {
 }
 
 export interface EventDetail extends EventSummary {
+  question_day?: string | null;
   contents: ContentsOut;
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-// 约会计划（/todo，底栏“约会”）：顶部是下一次见面（标题点开共享编辑、日期、倒计时、准备进度，多次见面可切换，“再定一次”新建，新建后后端发邮件请 TA 一起排）。
+// 约会计划支持候选日期投票、查看对方偏好、编辑或切换见面、倒计时和准备进度，新建后邀请对方一起排。
 // 主体参考 Notion 日历：MeetingDayPlanner 把见面的每一天排成时间网格，点空白格就地加一件事，拖动卡片换时间；右侧是“还没排时间”的吃/玩/住、
 // “出发前要准备”清单、上次没赶上的事（可一键放进这次见面）和“一起做过的”（可写进手账）。分类只有吃 / 玩 / 住 / 准备。
 // 详情面板可编辑内容和排期、写留言。只在点选时打开系统图片选择器，按顺序上传多张照片。
@@ -8,6 +8,7 @@
 
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { PlanExtras } from "@/components/together/date-poll";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Backpack,
@@ -358,6 +359,7 @@ function TodoInner() {
               onCreate={() => setMeetingDialog("create")}
               onEdit={() => setMeetingDialog("edit")}
             />
+            <PlanExtras today={today} onSaved={async (saved) => { setSelectedMeetingId(saved.id); await load(); }} />
             {loadFailed && <p className="mt-3 px-1 font-sc text-xs text-ink-muted">暂时没连上，显示的是上次同步的计划。</p>}
 
             <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">

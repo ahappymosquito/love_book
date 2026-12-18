@@ -7,6 +7,27 @@
 > 🗄️ **媒体存储**：图片原图和缩略图写入 `MEDIA_ROOT`，数据库只保存相对 `storage_key`；旧 `images.data` / `images.thumb_data` 记录仍可回退读取。升级前已有的 `voices` 表和媒体文件会原样保留为不可达备份，不再通过产品接口读取。
 > 🏷️ **版本与镜像**：根目录 `VERSION` 是前后端唯一应用版本；普通提交只验证，只有与它一致的 `vX.Y.Z` 标签才发布同版本 GHCR 镜像。完整流程见 [`VERSIONING.md`](VERSIONING.md)。
 
+## 双人问答、纪念日历、投票与年度回忆录
+
+`/together` 下的接口都使用当前 Bearer 身份和当前情侣关系。未登录返回 401，已合上手账返回 410。写操作在响应前提交。首次启动通过 SQLAlchemy 新建 `question_days`、`member_cards`、`keepsakes`、`date_polls`、`year_selections` 五张表。
+
+| 方法与路径 | 约定 |
+| --- | --- |
+| `GET /together/question` | 按北京时间返回 `day`、`prompt`、可空 `event_id` 和本人是否已答 `answered`。只读不生成空记录。 |
+| `POST /together/question` | 提交 `day`、`text`（去除首尾空白后 1–1500 字）。同一对同一天共用一条 `mutual_submit` 事件，答案以评论保存。重复提交返回已有详情。已有问题可以补答，不允许另建历史题。`EventDetail.question_day` 标明问答日期，普通事件为 null。 |
+| `GET /together/cards`、`PUT /together/cards` | 返回 `mine` 与 `partner`。PUT 仅覆盖本人卡片。`birthday` 为 `MM-DD` 或 null，`food`、`likes`、`other` 各至多 300 字，空字符串清除该项。 |
+| `GET /together/days?year=2026` | 返回 1901–2099 指定年的日期列表，按日期排序。`kind` 为 `week/month/hundred/year/birthday/custom/festival`，同一天可有多条。 |
+| `POST /together/days` | 传 `label`（1–60 字）和 `day`、`event_id`、`meeting_id` 三选一。同一来源只能纪念一次，重复或尚未共享返回 409。 |
+| `PATCH /together/days/{id}`、`DELETE /together/days/{id}` | 更改自定义纪念日的 `label` 或取消纪念，均返回 204。原记录保留。发生日或见面开始日变更时更新纪念日。原记录重新锁定时隐藏，删除时解除关联并移除对应纪念日。 |
+| `GET /together/poll`、`POST /together/poll` | 每对同时一份投票，无活动投票返回 null。POST 的 `options` 为 2–8 个不同日期范围，每项含 `started_on`、`ended_on`，可以同日。 |
+| `POST /together/poll/options`、`PUT /together/poll` | 加日期传 `revision` 和日期范围。投票传 `revision`、从零开始的原始 `index`、`choice`（`yes/maybe/no`）。返回双方按原顺序排列的 `mine`、`partner`，未选为 null。 |
+| `POST /together/poll/confirm`、`DELETE /together/poll/{revision}` | 确认传 `revision`、`title` 和原候选起止日。仅共同同意且尚未过期的日期可确认。消费投票和创建见面一次提交，复用合并和邀请规则。DELETE 直接结束投票。过期版本返回 409。 |
+| `GET /together/yearbook/{year}`、`PUT /together/yearbook/{year}` | GET 返回年度照片候选 `journal`、`revision` 和 `picks`。PUT 提交后两项，首次版本为 null。按 `YYYY-MM` 保存 `image_id` 与 `caption`（至多 100 字），图片为 null 时跳过该月。版本冲突 409，照片已不可见、跨月或跨情侣引用 422。 |
+
+**日历口径**　在一起当天为第 1 天，每第 100 天及 520、1314 天标记。满 7 天为一周，同月日满周年。2 月 29 日的生日和周年在平年落到 2 月 28 日。生日只存公历月日。固定节日、母亲节、父亲节、感恩节及农历节日均本地计算。农历和节气使用 [lunar-python](https://pypi.org/project/lunar-python/)，包含春节、除夕、元宵、清明、端午、七夕、中秋、重阳、冬至等。节日标记不代表调休安排。现有 `/auth/anniversary` 在当天合并纪念日、生日与节日文案，外部节假日服务失败仍可读取本地日历。
+
+**翻看与导出**　时间线放大镜使用现有事件摘要在内存中查标题、描述和见面名，可筛选见面或有照片的记录。往年同日按北京时间取发生日，缺失回退创建日。搜索、往年回顾和年度选片都排除未解锁小事和未拆礼物。年度选片沿用 `/journal` 每次最多 2000 条的限制，首选每月第一张可见照片，保存和导出时重新核对权限。预览及长图复用手账渲染器，图片缺失显示占位。
+
 ## 设备通知
 
 以下接口均要求 Bearer 登录。每台设备单独选择是否订阅，通知正文不含用户内容。

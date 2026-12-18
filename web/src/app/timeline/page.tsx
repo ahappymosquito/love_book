@@ -1,9 +1,11 @@
 "use client";
 
-// 时间线首页：手账按动态视口分配话语、工具条、书页与底栏空间；见面列表保留自然滚动。
+// 时间线首页按视口分配书页和工具条，提供跨月搜索、往年回看、纪念日历和见面票根纪念入口。
 // 月份和今天按北京时间计算。手账和见面分别保留上次成功的数据，支持重试并忽略过期响应。
 
 import Link from "next/link";
+import { BookLookup } from "@/components/together/book-lookup";
+import { SaveSpecialDay } from "@/components/together/special-calendar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
@@ -330,6 +332,9 @@ function TimelineInner() {
       <AppHeader
         mode="compact"
         rightSlot={
+          <>
+          <BookLookup events={events} month={book.month.key} page={book.page}
+            restore={(key, page) => { book.goTo(key); book.showPage(page, book.month.key === key ? book.page : 0); }} />
           <Link
             href="/journal"
             className="inline-flex h-11 flex-none items-center gap-1.5 rounded-full px-3 font-sc text-sm font-medium text-ink-soft transition hover:bg-peach/16 hover:text-rose-deep focus-ring"
@@ -339,6 +344,7 @@ function TimelineInner() {
             <BookOpen className="h-[18px] w-[18px]" aria-hidden="true" />
             <span className="hidden min-[380px]:inline">手账</span>
           </Link>
+          </>
         }
       />
 
@@ -597,6 +603,7 @@ function MeetingGroup({
             <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
             导出这次见面
           </Link>
+          <SaveSpecialDay title={group.session.title} source={{ meeting_id: group.session.id }} />
         </div>
         <span className="scrapbook-ticket-stamp" aria-hidden="true">
           <CalendarHeart className="h-5 w-5" />

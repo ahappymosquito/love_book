@@ -2,6 +2,9 @@
 
 // Event detail screen styled as a scrapbook page for memories, meetings, and gifts: creator-only metadata editing (a wrapped gift's sender can re-wrap title, card message, teaser, paper, and open time), a shared meeting editor both partners can open from the calendar heart, polaroid-framed private images, and a mobile-safe composer. On lg+ the page splits into the story column (paper page, gift response, submission tiles) and the conversation column, with the composer docked under the conversation. A wrapped gift shows the receiver only the box, teaser, sender, and countdown with the unwrap overlay, and hides comments until opened; opened gifts show the card, photos, and the receiver's response or response form.
 
+// Question entries keep their original prompt and visibility. Only shared stories can become yearly keepsakes.
+import { SaveSpecialDay } from "@/components/together/special-calendar";
+import { canRevisit } from "@/lib/together";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent } from "react";
@@ -370,7 +373,7 @@ function EventDetailInner() {
   const giftSenderName = giftSenderId === me.user.id ? "你" : lookupAuthor(giftSenderId ?? me.counterpart.id).display_name;
   const giftReceiverName = giftReceiverId === me.user.id ? "你" : lookupAuthor(giftReceiverId ?? me.counterpart.id).display_name;
   const giftWrapped = Boolean(gift && (gift.phase === "ready" || gift.phase === "sealed" || gift.phase === "waiting"));
-  const canEdit = isMine && (!gift || gift.legacy || gift.phase === "waiting");
+  const canEdit = isMine && !event.question_day && (!gift || gift.legacy || gift.phase === "waiting");
   const submission = event.submission_state;
   const locked = !submission.unlocked && event.visibility_mode === "mutual_submit";
   const canOpenMeetingHeart = isMine || isMeeting;
@@ -381,7 +384,7 @@ function EventDetailInner() {
     <div className="viewport-guard relative z-[60] min-h-dvh w-full bg-[rgb(var(--cream)/1)] pb-[calc(env(safe-area-inset-bottom,0px)+5.5rem)]">
       <AppHeader
         back={{ href: "/timeline" }}
-        title={isGift ? "一份礼物" : "一笔小事"}
+        title={isGift ? "一份礼物" : event.question_day ? "一起答" : "一笔小事"}
         rightSlot={
           canEdit || canOpenMeetingHeart || isMine ? (
             <>
@@ -659,6 +662,10 @@ function EventDetailInner() {
                   <h1 className="scrapbook-hand mt-3 break-words text-2xl font-bold leading-snug text-ink sm:text-3xl">
                     {event.title}
                   </h1>
+                  {canRevisit(event) && <SaveSpecialDay title={event.title} source={{ event_id: event.id }} />}
+                  {event.question_day && !event.submission_state.unlocked && <p className="mt-2 text-sm text-ink-soft">
+                    {event.submission_state.current_user_submitted ? "你的回答已经收好，等对方一起揭晓。" : "在下方写下回答，就能看到彼此的答案。"}
+                  </p>}
                   {gift && gift.phase === "waiting" && event.gift_teaser && (
                     <p className="mt-2 font-sc text-sm text-ink-soft">盒子上写着：{event.gift_teaser}</p>
                   )}

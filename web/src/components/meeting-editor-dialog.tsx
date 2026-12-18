@@ -1,13 +1,13 @@
 "use client";
 
-// Responsive shared editor for a meeting title and inclusive Beijing date range, with merge preview and cancellation.
+// Shared meeting editor with merge preview, cancellation and confirmation of dates agreed in a poll.
 // With `createDefaults` and no session it plans a new (possibly future) meeting instead (the backend emails the partner an invite to plan it); overlaps still merge into the earlier one.
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, Loader2, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, apiRequest, APIError } from "@/lib/api";
 import type { MeetingSessionLite, MeetingSessionOut } from "@/lib/types";
 import { ConfirmDialog } from "./confirm-dialog";
 
@@ -15,12 +15,13 @@ interface Props {
   open: boolean;
   session: MeetingSessionLite | null;
   createDefaults?: { title: string; started_on: string; ended_on: string };
+  pollRevision?: string;
   onOpenChange: (open: boolean) => void;
   onSaved: (session: MeetingSessionOut) => void | Promise<void>;
   onDeleted: () => void | Promise<void>;
 }
 
-export function MeetingEditorDialog({ open, session, createDefaults, onOpenChange, onSaved, onDeleted }: Props) {
+export function MeetingEditorDialog({ open, session, createDefaults, pollRevision, onOpenChange, onSaved, onDeleted }: Props) {
   const reducedMotion = useReducedMotion();
   const creating = !session && Boolean(createDefaults);
   const [title, setTitle] = useState("");
@@ -70,10 +71,17 @@ export function MeetingEditorDialog({ open, session, createDefaults, onOpenChang
       const payload = { title: title.trim(), started_on: startedOn, ended_on: endedOn };
       const saved = session
         ? await api.updateMeetingSession(session.id, payload)
-        : await api.createMeetingSession(payload);
+        : pollRevision
+          ? await apiRequest<MeetingSessionOut>("/together/poll/confirm", { method: "POST", json: { ...payload, revision: pollRevision } })
+          : await api.createMeetingSession(payload);
       await onSaved(saved);
       toast.success(overlaps.length ? "见面已合并" : session ? "见面信息已保存" : "下一次见面定好啦");
       onOpenChange(false);
+    } catch (error) {
+      if (pollRevision && error instanceof APIError && error.status === 409) {
+        onOpenChange(false);
+        toast.info("投票有变化，请重新确认日期");
+      }
     } finally {
       setSaving(false);
     }
@@ -121,10 +129,10 @@ export function MeetingEditorDialog({ open, session, createDefaults, onOpenChang
                 onChange={(event) => setTitle(event.target.value)} /></label>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block font-sc text-sm text-ink">开始日期
-                <input type="date" className="input-field mt-2 w-full min-w-0" value={startedOn} disabled={saving}
+                <input type="date" className="input-field mt-2 w-full min-w-0" value={startedOn} disabled={saving || !!pollRevision}
                   onChange={(event) => setStartedOn(event.target.value)} /></label>
               <label className="block font-sc text-sm text-ink">结束日期
-                <input type="date" className="input-field mt-2 w-full min-w-0" value={endedOn} min={startedOn || undefined} disabled={saving}
+                <input type="date" className="input-field mt-2 w-full min-w-0" value={endedOn} min={startedOn || undefined} disabled={saving || !!pollRevision}
                   onChange={(event) => setEndedOn(event.target.value)} /></label>
             </div>
           </div>

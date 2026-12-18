@@ -1,4 +1,4 @@
-"""FastAPI factory exposing build identity, product routes, opt-in Web Push and habit/cycle reminder loops.
+"""FastAPI factory for the shared book, questions, date votes, yearbooks, push and reminder loops.
 
 Each daily reminder scan (blocking DB + SMTP) runs in a worker thread with its own session so it never
 stalls the event loop. Startup warns, or refuses in production, when ADMIN_KEY is still the default.
@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import admin, admin_auth, auth, contents, cycles, events, game, habits, journal, love_receipts, meeting_sessions, quotes, todos, users
 from app.core.config import get_settings
+from app.api.routes import date_poll, together, yearbook
 from app.core.database import SessionLocal, init_db
 from app.cycle_reminders import scan_cycle_reminders, seconds_until_next_cycle_reminder
 from app.habits import reminder_target_date, scan_habit_reminders, seconds_until_next_reminder
@@ -107,6 +108,9 @@ def create_app() -> FastAPI:
     app.include_router(events.router)
     app.include_router(meeting_sessions.router)
     app.include_router(journal.router)
+    app.include_router(together.router)
+    app.include_router(date_poll.router)
+    app.include_router(yearbook.router)
     app.include_router(quotes.router)
     app.include_router(contents.router)
     app.include_router(users.router)

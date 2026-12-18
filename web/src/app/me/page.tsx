@@ -1,6 +1,7 @@
 "use client";
 
-// Settings for identity, shared quotes, home-screen installation and updates, password access, logout and pair closure.
+// Settings for identity, birthday, partner preferences, quotes, app updates, passwords and pair closure.
+import { Preferences } from "@/components/together/preferences";
 
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -352,6 +353,7 @@ function MeInner() {
 
         <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-5">
         <div className="min-w-0">
+        <Preferences edit />
         <section className="settings-group mt-5 overflow-hidden">
           <QuotePanelHeader
             title="共享语录"

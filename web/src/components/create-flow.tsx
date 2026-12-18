@@ -1,15 +1,15 @@
 "use client";
 
-// Three-way creation chooser shared by the global create Sheet and direct /create page: a memory, a meeting, or "送一份礼物" which opens the gift wrapping form.
-// 选择一步按内容高度排版：手机是三行紧凑列表，sm 以上是三张并排小卡；onStepChange 让外层窗口在“选择”和“填写”两种尺寸间切换。
+// Shared creator for memories, meetings, gifts and the optional question of the day, in a sheet or on /create.
 
 import { useState } from "react";
-import { ArrowLeft, CalendarHeart, Gift, Sparkles } from "lucide-react";
+import { ArrowLeft, CalendarHeart, Gift, MessageCircleHeart, Sparkles } from "lucide-react";
+import { DailyQuestion } from "@/components/together/question";
 import { CreateEventForm } from "@/components/create-event-form";
 import { GiftWrapForm } from "@/components/gift-wrap-form";
 import type { EventDetail } from "@/lib/types";
 
-type CreateKind = "memory" | "offline_meeting" | "gift";
+type CreateKind = "memory" | "offline_meeting" | "gift" | "question";
 
 const OPTIONS = [
   {
@@ -49,6 +49,9 @@ export function CreateFlow({
     onStepChange?.(next ? "form" : "choose");
   }
 
+  if (kind === "question") {
+    return <FlowStep onBack={() => setKind(null)}><DailyQuestion onCreated={onCreated} /></FlowStep>;
+  }
   if (kind === "gift") {
     return <FlowStep onBack={() => setKind(null)}><GiftWrapForm onCreated={onCreated} /></FlowStep>;
   }
@@ -83,6 +86,9 @@ export function CreateFlow({
           );
         })}
       </div>
+      <button type="button" onClick={() => setKind("question")} className="focus-ring mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-rose/10 px-3 text-sm font-semibold text-rose-deep">
+        <MessageCircleHeart size={18} />今天一起答<span className="font-normal text-ink-soft">· 每天一个小问题</span>
+      </button>
     </section>
   );
 }

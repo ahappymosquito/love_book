@@ -1,4 +1,4 @@
-"""Meeting route handlers for shared editable date ranges, overlap merging, automatic event classification, and cancellation.
+"""Shared meeting dates, overlap merging, event classification and removal of cancelled meeting anniversaries.
 
 Creating a brand-new meeting that has not ended yet sends email and optional push alerts (merges into an existing
 meeting do not). Cancelling a meeting detaches its plan todos and clears their day/time; merging moves them onto the
@@ -8,7 +8,7 @@ surviving meeting. Rescheduling clears only slots outside the final merged dates
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_pair_for_user
@@ -16,6 +16,7 @@ from app.core.database import get_db
 from app.emailer import notify_meeting_planned
 from app.web_push import notify_partner
 from app.models import Event, MeetingSession, TodoItem, User
+from app.together_models import Keepsake
 from app.schemas import MeetingSessionCreate, MeetingSessionOut, MeetingSessionUpdate
 from app.services import (
     MEETING_TZ,
@@ -112,6 +113,8 @@ def update_meeting_session(
     pair = get_pair_for_user(db, current_user.id)
     meeting_session = ensure_pair_meeting_session(db, session_id, pair)
     updates = payload.model_dump(exclude_unset=True)
+    if updates.get("started_on"):
+        db.execute(update(Keepsake).where(Keepsake.meeting_id == session_id).values(day=updates["started_on"]))
     next_started_on = updates.get("started_on", meeting_session.started_on)
     next_ended_on = updates.get("ended_on", meeting_session.ended_on)
     if next_started_on is None or next_ended_on is None or next_started_on > next_ended_on:
@@ -152,6 +155,7 @@ def delete_meeting_session(
         .where(TodoItem.meeting_session_id == meeting_session.id)
         .values(meeting_session_id=None, scheduled_on=None, start_minute=None, end_minute=None)
     )
+    db.execute(delete(Keepsake).where(Keepsake.meeting_id == meeting_session.id))
     db.delete(meeting_session)
     db.flush()
     reconcile_pair_meeting_ranges(db, pair.id)

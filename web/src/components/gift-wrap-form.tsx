@@ -1,6 +1,7 @@
 "use client";
 
-// Gift wrapping form for "送一份礼物": the sender names the gift, hides a card message, leaves a teaser on the box, picks one of five code-drawn wrapping papers with a live box preview, adds up to six photos (system picker, no camera capture), and can set an earliest open time; submits multipart to POST /events/gifts/wrap.
+// Gift wrapping with optional partner preferences, a private card, six photos, paper preview and earliest opening time.
+import { Preferences } from "@/components/together/preferences";
 
 import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -118,6 +119,7 @@ export function GiftWrapForm({ onCreated }: { onCreated: (event: EventDetail) =>
         </p>
       </div>
 
+      <Preferences />
       <section className="gift-wrap-preview form-section flex items-center gap-4" aria-label="包装预览">
         <motion.div
           key={wrapStyle}

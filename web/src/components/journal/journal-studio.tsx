@@ -1,7 +1,7 @@
 "use client";
 
 // /journal 手账工作台：从地址读取初始范围并同步回地址，“某个月”用事件列表算出的每月小事数驱动选月网格；按范围与“带上照片”拉取 /journal 并用统一渲染器生成在线翻看文档（缩略图有界并发、可中断）；
-// 导出 HTML / PDF / 长图时显示分步进度、可取消、错误友好提示，手机触屏且支持文件分享时交给系统分享面板，否则直接下载。
+// 提供双人年度选片入口。导出 HTML / PDF / 长图时显示进度，支持取消、手机分享和下载。
 // 桌面端左侧实体设置面板 + 右侧大预览；手机端预览铺满，设置收进底部弹层，操作放在贴着安全区的玻璃底条。
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -9,6 +9,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useReducedMotion } from "framer-motion";
 import { SlidersHorizontal } from "lucide-react";
 import { AppHeader } from "@/components/app-header";
+import { YearbookButton } from "@/components/together/yearbook";
 import { GlassSurface } from "@/components/ui/glass-surface";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { api, APIError, friendlyErrorMessage } from "@/lib/api";
@@ -268,7 +269,7 @@ export function JournalStudio() {
 
   return (
     <div className="viewport-guard min-h-dvh w-full">
-      <AppHeader title="我们的手账" subtitle="翻一翻，也可以带走一份" back={{ href: "/timeline", label: "返回首页" }} />
+      <AppHeader title="我们的手账" subtitle="翻一翻，也可以带走一份" back={{ href: "/timeline", label: "返回首页" }} rightSlot={<YearbookButton />} />
 
       <main className={cn("mx-auto w-full min-w-0 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+10rem)] pt-3 sm:px-6 sm:pt-4 lg:pb-8", PAGE_MAIN_WIDTH_CLASS["7xl"])}>
         <div className="lg:grid lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-6 2xl:grid-cols-[22rem_minmax(0,1fr)] 2xl:gap-8">

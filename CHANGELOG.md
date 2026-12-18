@@ -4,6 +4,15 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+### Added
+
+- 双人每日问答、跨月搜索、那年今天、见面日期投票、生日和偏好卡、纪念日历、年度选片与长图。
+- 纪念日历包含整周、每第 100 天、整月、周年、520/1314 天、农历和公历节日，支持从小事或见面建立周年纪念。
+
+### Operations
+
+- 更新后端 Poetry 环境以安装 `lunar-python`。启动建表新增 `question_days`、`member_cards`、`keepsakes`、`date_polls`、`year_selections`。选片只保存图片引用和图注，不复制原图。
+
 ## [0.17.0] - 2026-12-17
 
 ### Changed

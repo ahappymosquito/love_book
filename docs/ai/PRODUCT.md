@@ -28,6 +28,12 @@ Gifts are given, not logged after the fact. The sender wraps a gift for the part
 
 The Timeline reads like a shared scrapbook: monthly paper pages, taped cards, polaroids, and ticket-style meetings. From the Timeline header ("手账") or a meeting ticket, either partner can open `/journal` to read or export the whole book, a date range, or one meeting as an online view, HTML, PDF, or long image, optionally with photos. Exports never reveal content that is still locked or wrapped, for either partner.
 
+## Shared moments and dates
+
+The creation sheet and /create offer one optional daily prompt. The first response starts a mutually locked event. The original question, day and visibility stay fixed. A skipped day leaves no entry. The timeline header offers cross-month lookup and On This Day, both limited to memories visible to both people. Its calendar shows weekly, hundred-day, monthly and yearly milestones, birthdays, holidays and personal anniversaries. A shared event or meeting can supply an anniversary date and a link back.
+
+In /me a person can set their birthday month and day, food preferences, favorite things and other notes. Their partner can read these while wrapping a gift or planning a visit. The date poll on /todo accepts two to eight candidate ranges. Only a mutual yes can be confirmed through the regular meeting editor. In /journal the annual editor offers one photo per month, with shared captions, skipped months and a saved selection. It rechecks the latest accessible photos before rendering a preview or long image.
+
 ## Brand Personality
 
 温暖、可爱、舒服、可信. The product should feel like a soft couple scrapbook with product discipline: cheerful enough for memories and plans, gentle enough for long sessions, and reliable enough for sensitive data and admin workflows.

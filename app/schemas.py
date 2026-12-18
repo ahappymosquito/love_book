@@ -1,4 +1,4 @@
-"""Pydantic 契约：pair 功能、包装礼物（拆礼物状态/遮罩/收礼回应）、手账导出、合上手账、见面计划 Todo（吃/玩/住/准备、挂见面、排到某天某个时段、单方完成、写进手账）、周期邮件提醒设置、安全密码会话、跑酷成绩、媒体和管理端接口；周期统计在没有经期锚点时预测字段为 null。"""
+"""Pydantic 契约，涵盖双人问答、手账和礼物、见面计划、周期和习惯、账号、媒体、跑酷与管理接口。"""
 
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -437,6 +437,7 @@ class ContentsOut(APIModel):
 
 
 class EventDetail(EventSummary):
+    question_day: date | None = None
     contents: ContentsOut
 
 

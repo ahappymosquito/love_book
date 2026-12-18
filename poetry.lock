@@ -1147,6 +1147,17 @@ files = [
 ]
 
 [[package]]
+name = "lunar-python"
+version = "1.5.0"
+description = "lunar is a calendar library for Solar and Chinese Lunar."
+optional = false
+python-versions = ">=3.8"
+groups = ["main"]
+files = [
+    {file = "lunar_python-1.5.0.tar.gz", hash = "sha256:5a6a11bbadf8a8f9cdfcbc5825422dfd27520aeb4b1e58df2bf01bff38531cd6"},
+]
+
+[[package]]
 name = "multidict"
 version = "7.3.0"
 description = "multidict implementation"
@@ -2636,4 +2647,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.15"
-content-hash = "6402322214937dd7c5c311d4997a15321f14d513f1be11f0702674ebd1525658"
+content-hash = "fb5971a0342c1e8d9d837c5d25e6c9d2401a5253c529df2ddeea6b9805b41033"
