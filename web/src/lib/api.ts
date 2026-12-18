@@ -1,6 +1,6 @@
 "use client";
 
-// Browser API client for authentication, closed-pair farewells, runner rankings, profiles, timelines, wrapped gifts (wrap, open, receiver response), private media, the meeting todo plan (write into the journal), habits, cycles and their mail reminder, quotes, and admin workflows.
+// Browser API client for authentication, profiles, timelines, gifts, private diary photos, plans and meeting history, cycles, quotes and admin workflows.
 // Auth checks bypass HTTP caches. Verify an incoming credential before replacing the device session.
 // In production it uses the host Nginx same-origin /api reverse proxy; in development it can fall back locally.
 
@@ -370,7 +370,7 @@ export const api = {
   },
 
   // Todo plan
-  getTodoPlan: (options?: { silent?: boolean }) => apiRequest<TodoPlanOut>("/todos/plan", { silent: options?.silent }),
+  getTodoPlan: (options?: { silent?: boolean }) => apiRequest<TodoPlanOut>("/todos/plan?include_history=true", { silent: options?.silent }),
   createTodoItem: (payload: {
     category: TodoCategory;
     title: string;
@@ -411,7 +411,7 @@ export const api = {
 
   // Events
   listMeetingSessions: () => apiRequest<MeetingSessionOut[]>("/meeting-sessions"),
-  createMeetingSession: (payload: { title: string; started_on: string; ended_on: string }) =>
+  createMeetingSession: (payload: { title: string; started_on: string; ended_on: string; purpose?: "diary" | "plan" }) =>
     apiRequest<MeetingSessionOut>("/meeting-sessions", {
       method: "POST",
       json: payload,
@@ -531,8 +531,16 @@ export function todoImageUrl(kind: "file" | "thumb", id: number): string {
 }
 
 export async function fetchTodoImageBlob(kind: "file" | "thumb", id: number): Promise<string> {
+  return fetchPrivateBlob(todoImageUrl(kind, id));
+}
+
+export function fetchDiaryThumb(noteId: number, index: number) {
+  return fetchPrivateBlob(`${API_BASE}/meeting-diary/photos/${noteId}/${index}/thumb`);
+}
+
+async function fetchPrivateBlob(url: string): Promise<string> {
   const token = useAppStore.getState().token;
-  const resp = await fetch(todoImageUrl(kind, id), {
+  const resp = await fetch(url, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!resp.ok) throw new APIError(resp.status, await resp.text());

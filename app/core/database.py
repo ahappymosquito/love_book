@@ -1,4 +1,4 @@
-"""Database setup, lightweight schema/index migrations, and retired-feature compatibility cleanup.
+"""Database setup including diary and profile tables, lightweight migrations and retired-feature cleanup.
 
 Wrapped-gift columns on `events` are added as nullable columns, and the MySQL/MariaDB `events.event_kind`
 ENUM is repaired to include `gift` next to the legacy `gift_received`.
@@ -654,7 +654,7 @@ def _ensure_legacy_meeting_sessions(target_engine: Engine) -> None:
 
 
 def init_db() -> None:
-    from app import models  # noqa: F401
+    from app import models, meeting_notes, together_models  # noqa: F401
     from app.services import ensure_default_quotes, normalize_meeting_ranges
 
     Base.metadata.create_all(bind=engine)

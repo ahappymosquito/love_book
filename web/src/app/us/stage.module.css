@@ -1,0 +1,68 @@
+/* Solid, softly lit character stage and picture selector using the original two-character HuaPet artwork. */
+.scene {
+  --light: var(--lb-peach);
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 50% 42%, oklch(var(--lb-surface)) 10%, oklch(var(--light) / .15) 76%), oklch(var(--lb-surface-solid));
+}
+
+.scene[data-pet="lumei"] { --light: var(--lb-rose); }
+
+.scene::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(oklch(var(--light) / .24) 1px, transparent 1.5px) center / 22px 22px;
+  mask-image: radial-gradient(ellipse, transparent 36%, black 90%);
+}
+
+.turntable {
+  position: relative;
+  height: clamp(16rem, 40dvh, 30rem);
+  max-height: 112vw;
+}
+
+.plinth {
+  position: absolute;
+  left: 50%;
+  bottom: 1%;
+  transform: translateX(-50%);
+  width: min(66%, 21rem);
+  height: 11%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, oklch(var(--lb-ink) / .23), oklch(var(--light) / .24) 55%, oklch(var(--lb-surface)) 70%);
+  box-shadow: 0 .5rem 0 oklch(var(--light) / .26), 0 .8rem 1.2rem oklch(var(--lb-ink) / .08);
+}
+
+.portrait {
+  background: url("/pets/huapet-pair.png") 10% 50% / auto 100% no-repeat;
+}
+
+.portrait[data-pet="lumei"] { background-position-x: 86%; }
+
+.standin {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 5%;
+  height: 90%;
+  aspect-ratio: .76;
+  background-position-x: 17%;
+}
+
+.standin[data-pet="lumei"] { background-position-x: 79%; }
+
+.option {
+  background-color: oklch(var(--lb-surface-solid));
+  border-color: oklch(var(--lb-line) / .75);
+}
+
+.option[aria-pressed="true"] {
+  border-color: oklch(var(--lb-rose));
+  box-shadow: 0 4px 0 oklch(var(--lb-rose) / .18);
+}
+
+@media (min-width: 1024px) {
+  .turntable { height: clamp(21rem, 51dvh, 36rem); }
+}

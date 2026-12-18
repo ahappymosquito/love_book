@@ -1,5 +1,5 @@
 // 已登录页面的内容宽度表：主内容容器用 PAGE_MAIN_WIDTH_CLASS 加 px-4 / sm:px-6，顶部栏玻璃和底边栏外壳用扣掉左右内边距后的同宽值，桌面端三者左右边缘对齐；
-// 6xl / 7xl 在 2xl（≥1536px）大屏上继续放宽，让手账对开页、Todo 三栏、周期和习惯看板把屏幕用起来。
+// 6xl / 7xl 在 2xl（≥1536px）大屏上继续放宽，让手账对开页、约会、周期和双人选角页把屏幕用起来。
 
 export type PageWidth = "2xl" | "3xl" | "4xl" | "5xl" | "6xl" | "7xl";
 
@@ -34,7 +34,7 @@ export function pageWidthForPath(pathname: string): PageWidth {
   if (
     pathname === "/timeline" ||
     pathname.startsWith("/todo") ||
-    pathname.startsWith("/habits") ||
+    pathname.startsWith("/us") ||
     pathname.startsWith("/cycle") ||
     pathname.startsWith("/journal")
   ) {

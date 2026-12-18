@@ -1,6 +1,6 @@
-"""Shared meeting dates, overlap merging, event classification and removal of cancelled meeting anniversaries.
+"""Shared meeting dates for diary entries or invitations, merging, event classification and linked anniversaries.
 
-Creating a brand-new meeting that has not ended yet sends email and optional push alerts (merges into an existing
+Planning a brand-new meeting that has not ended yet sends email and optional push alerts (merges into an existing
 meeting do not). Cancelling a meeting detaches its plan todos and clears their day/time; merging moves them onto the
 surviving meeting. Rescheduling clears only slots outside the final merged dates. Lists batch event statistics.
 """
@@ -86,7 +86,7 @@ def create_meeting_session(
     canonical = db.get(MeetingSession, canonical_id)
     if canonical is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Meeting merge failed")
-    if is_new and canonical.ended_on is not None and canonical.ended_on >= datetime.now(MEETING_TZ).date():
+    if payload.purpose == "plan" and is_new and canonical.ended_on is not None and canonical.ended_on >= datetime.now(MEETING_TZ).date():
         partner = counterpart(pair, current_user)
         background.add_task(notify_partner, partner.id, f"/todo?meeting={canonical.id}")
         background.add_task(

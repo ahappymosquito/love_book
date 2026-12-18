@@ -1,4 +1,4 @@
-"""Todo routes for the pair's meeting plan: 吃/玩/住/准备 items attached to a meeting (optionally placed on one of its
+"""Meeting plans and optional diary history: 吃/玩/住/准备 items attached to a meeting (optionally placed on one of its
 days with a start/end minute, Notion-calendar style), one-tap completion,
 "write into the journal" (todo -> timeline event with note, comments and copied photos), comments, and private images.
 
@@ -158,7 +158,7 @@ def _ordered_comments(db: Session, item_id: int) -> list[TodoComment]:
 
 
 @router.get("/plan", response_model=TodoPlanOut)
-def plan(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> TodoPlanOut:
+def plan(current_user: User = Depends(get_current_user), db: Session = Depends(get_db), include_history: bool = False) -> TodoPlanOut:
     pair = get_pair_for_user(db, current_user.id)
     today = datetime.now(MEETING_TZ).date()
     items = (
@@ -183,7 +183,7 @@ def plan(current_user: User = Depends(get_current_user), db: Session = Depends(g
         .all()
     )
     visible = sorted(
-        (meeting for meeting in meetings if meeting.ended_on >= today or meeting.id in referenced_meeting_ids),
+        (meeting for meeting in meetings if include_history or meeting.ended_on >= today or meeting.id in referenced_meeting_ids),
         key=lambda meeting: (meeting.started_on, meeting.id),
     )
     focus = next((meeting for meeting in visible if meeting.ended_on >= today), None)

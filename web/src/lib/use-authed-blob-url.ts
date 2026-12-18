@@ -1,25 +1,29 @@
 "use client";
 
-// 私有媒体 hook：按头像 / 时间线图片 / Todo 图片描述带鉴权拉取 blob 并生成 objectURL，来源切换或卸载时撤销旧地址，旧请求不会覆盖新图片。
+// 私有媒体 hook：带鉴权拉取头像、时间线、约会片段和计划图片，切换或卸载时撤销旧地址。
 
 import { useEffect, useState } from "react";
-import { fetchAvatarBlob, fetchFileBlob, fetchTodoImageBlob } from "./api";
+import { fetchAvatarBlob, fetchDiaryThumb, fetchFileBlob, fetchTodoImageBlob } from "./api";
 
 export type AuthedBlobSource =
+  | { kind: "diary-thumb"; id: number; index: number }
   | { kind: "avatar"; userId: number; version?: string | null }
   | { kind: "image" | "image-thumb" | "todo-image" | "todo-thumb"; id: number };
 
 export type AuthedBlobStatus = "idle" | "loading" | "ready" | "error";
 
 function sourceKey(source: AuthedBlobSource): string {
+  if (source.kind === "diary-thumb") return `diary-thumb:${source.id}:${source.index}`;
   if (source.kind === "avatar") return `avatar:${source.userId}:${source.version ?? ""}`;
   return `${source.kind}:${source.id}`;
 }
 
 function loadByKey(key: string): Promise<string> {
-  const [kind, rawId] = key.split(":");
+  const [kind, rawId, index] = key.split(":");
   const id = Number(rawId);
   switch (kind) {
+    case "diary-thumb":
+      return fetchDiaryThumb(id, Number(index));
     case "avatar":
       return fetchAvatarBlob(id);
     case "image":

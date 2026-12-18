@@ -1,14 +1,16 @@
 "use client";
 
-// Self-edited birthday and preferences, with read-only partner cards in settings, planning and gift wrapping.
-import { useState } from "react";
+// Self-edited character profile, birthday and preferences, with read-only partner cards in settings, planning and gift wrapping.
+import { useEffect, useState } from "react";
 import { Heart, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest } from "@/lib/api";
 import type { Card, Cards } from "@/lib/together";
 import { useAppStore } from "@/lib/store";
 
-const fields = [
+export const fields = [
+  ["bio", "关于我", "最近的生活、爱好，或一句自我介绍"],
+  ["personality", "性格", "慢热、好奇，熟悉以后话很多"],
   ["food", "饮食口味", "拿铁半糖，少冰"],
   ["likes", "喜欢的东西", "白色洋桔梗、蜂蜜味的糖"],
   ["other", "其他小事", "衣服尺码，或想让对方记住的小事"],
@@ -23,9 +25,9 @@ function ReadCard({ card }: { card: Card }) {
   </dl>;
 }
 
-export function Preferences({ edit = false }: { edit?: boolean }) {
+export function Preferences({ edit = false, onSaved, initialOpen = false }: { edit?: boolean; onSaved?: (value: Cards) => void; initialOpen?: boolean }) {
   const partner = useAppStore((state) => state.me?.counterpart.display_name);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const [cards, setCards] = useState<Cards>();
   const [busy, setBusy] = useState(false);
   const [birthday, setBirthday] = useState(["", ""]);
@@ -41,12 +43,15 @@ export function Preferences({ edit = false }: { edit?: boolean }) {
     } catch { setFailed(true); }
     finally { setBusy(false); }
   }
+  useEffect(() => { if (initialOpen) void load(); }, [initialOpen]);
   async function save() {
     if (!cards || busy) return;
     setBusy(true);
     try {
       const mine = { ...cards.mine, birthday: birthday[0] ? birthday.join("-") : null };
-      setCards(await apiRequest<Cards>("/together/cards", { method: "PUT", json: mine }));
+      const result = await apiRequest<Cards>("/together/cards", { method: "PUT", json: mine });
+      setCards(result);
+      onSaved?.(result);
       toast.success("你的小偏好已保存");
     } catch { /* The API shows a safe message and leaves the draft intact. */ }
     finally { setBusy(false); }
@@ -55,7 +60,7 @@ export function Preferences({ edit = false }: { edit?: boolean }) {
   return <div className={edit ? "settings-group mt-5 overflow-hidden" : "min-w-0"}>
     <button type="button" aria-expanded={open} disabled={busy} className={`focus-ring flex min-h-11 w-full items-center gap-2 rounded-xl text-left ${edit ? "px-5 py-4 font-semibold" : "px-2 text-sm text-ink-soft"}`}
       onClick={() => { if (!open) void load(); setOpen(!open); }}>
-      <Heart className="size-4 shrink-0 text-rose-deep" /><span className="min-w-0 truncate">{edit ? "生日和小偏好" : `${partner || "对方"}的小偏好`}</span>
+      <Heart className="size-4 shrink-0 text-rose-deep" /><span className="min-w-0 truncate">{edit ? "个人资料和小偏好" : `${partner || "对方"}的小偏好`}</span>
       <ChevronDown size={16} className={`ml-auto shrink-0 ${open ? "rotate-180" : ""}`} />
     </button>
     {open && <div className="space-y-4 rounded-xl bg-cream/50 p-4">
@@ -77,7 +82,7 @@ export function Preferences({ edit = false }: { edit?: boolean }) {
             <textarea rows={2} className="input-field mt-1 resize-y" maxLength={300} value={cards.mine[key]} placeholder={hint}
               onChange={(e) => setCards({ ...cards, mine: { ...cards.mine, [key]: e.target.value } })} />
           </label>)}
-          <button type="button" disabled={busy || Boolean(birthday[0] && !birthday[1])} className="btn-primary w-full" onClick={() => void save()}>保存我的小偏好</button>
+          <button type="button" disabled={busy || Boolean(birthday[0] && !birthday[1])} className="btn-primary w-full" onClick={() => void save()}>保存我的资料</button>
         </div>}
         {edit && <p className="break-words font-medium">{partner}的小偏好</p>}
         <ReadCard card={cards.partner} />

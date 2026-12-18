@@ -1,15 +1,17 @@
-// Shared book filters, date poll ranking and yearbook projection. All dates use the Shanghai calendar.
+// Shared book filters, character cards and yearbook projection. All dates use the Shanghai calendar.
 import { shanghaiDateKey } from "./dates";
 import type { EventSummary } from "./types";
 import type { JournalMonth, JournalOut } from "./journal-types";
 
 export interface Card {
   birthday: string | null;
+  personality: string;
+  bio: string;
   food: string;
   likes: string;
   other: string;
 }
-export type Cards = { mine: Card; partner: Card };
+export type Cards = { mine: Card; partner: Card; lulu_user_id: number };
 export type SpecialDay = {
   day: string;
   kind: "custom" | "birthday" | "week" | "hundred" | "month" | "year" | "festival";
@@ -19,17 +21,6 @@ export type SpecialDay = {
   meeting_id: number | null;
   event_id: number | null;
 };
-export type DateOption = { started_on: string; ended_on: string };
-export type Vote = "yes" | "maybe" | "no";
-export type Poll = { revision: string; options: DateOption[]; mine: (Vote | null)[]; partner: (Vote | null)[] };
-
-export function rankedOptions(poll: Poll, today: string) {
-  return poll.options.map((option, index) => ({
-    ...option, index,
-    ready: option.started_on >= today && poll.mine[index] === "yes" && poll.partner[index] === "yes",
-  })).sort((a, b) => Number(b.ready) - Number(a.ready) || a.started_on.localeCompare(b.started_on));
-}
-
 export function canRevisit(event: EventSummary) {
   return event.submission_state.unlocked && !event.gift_masked && event.gift_state !== "wrapped";
 }

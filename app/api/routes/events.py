@@ -1,4 +1,4 @@
-"""Event CRUD, protected daily questions, linked dates, wrapped gifts, meetings and notifications.
+"""Event CRUD, legacy answer protection, diary summary links, dates, wrapped gifts, meetings and notifications.
 
 The timeline batches event summaries. Mutations commit before email and opt-in device alerts.
 Gift images go through the shared upload helper, which deletes written files if any later step or the commit fails.
@@ -15,6 +15,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user, get_pair_for_user
+from app.meeting_notes import MeetingNote
 from app.together_models import Keepsake, QuestionDay
 from app.api.image_uploads import discard_media_on_error, save_uploaded_image
 from app.core.config import get_settings
@@ -450,6 +451,7 @@ def delete_event(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Only the creator can delete this event")
     delete_legacy_voice_rows(db, event.id)
     db.execute(delete(QuestionDay).where(QuestionDay.event_id == event.id))
+    db.execute(update(MeetingNote).where(MeetingNote.summary_id == event.id).values(summary_id=None))
     db.execute(delete(Keepsake).where(Keepsake.event_id == event.id))
     db.execute(
         update(LoveReceipt)

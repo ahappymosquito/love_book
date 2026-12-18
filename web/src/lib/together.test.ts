@@ -1,6 +1,6 @@
-// Behavioral coverage for privacy-filtered lookup, Shanghai anniversaries, date consensus and annual photo curation.
+// Behavioral coverage for privacy-filtered lookup, Shanghai anniversaries, character-safe lookup and annual photo curation.
 import { describe, expect, it } from "vitest";
-import { findMemories, initialPicks, rankedOptions, selectedJournal, type Yearbook } from "./together";
+import { findMemories, initialPicks, selectedJournal, type Yearbook } from "./together";
 import type { EventSummary } from "./types";
 import type { JournalEntry, JournalOut } from "./journal-types";
 import { renderJournalDocument } from "./journal-render";
@@ -35,13 +35,6 @@ describe("找小事与那年今天", () => {
     expect(findMemories([leap], "", false, false, "2028-02-29")).toHaveLength(1);
     expect(findMemories([leap], "", false, false, "2028-02-28")).toHaveLength(0);
   });
-});
-
-it("prioritizes mutual yes while preserving original vote indices and excluding past plans", () => {
-  const options = ["2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01"].map((day) => ({ started_on: day, ended_on: day }));
-  const ranked = rankedOptions({ options, revision: "1", mine: ["yes", null, "yes", "yes"], partner: ["yes", "yes", "maybe", "yes"] }, "2026-01-02");
-  expect(ranked.map((item) => item.index)).toEqual([3, 0, 1, 2]);
-  expect(ranked.filter((item) => item.ready)).toHaveLength(1);
 });
 
 function yearbook(): Yearbook {

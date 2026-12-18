@@ -1,4 +1,4 @@
-"""Pair-owned records for daily prompts, profile cards, keepsake dates, date polls and annual photo selections."""
+"""Pair-owned records for archived prompt links, character profiles, keepsake dates and annual photo selections."""
 
 from datetime import date
 
@@ -36,12 +36,12 @@ class Keepsake(Base):
     meeting_id: Mapped[int | None] = mapped_column(ForeignKey("meeting_sessions.id", ondelete="CASCADE"))
 
 
-class DatePoll(Base):
-    __tablename__ = "date_polls"
+class CharacterProfile(Base):
+    __tablename__ = "character_profiles"
     pair_id: Mapped[int] = mapped_column(ForeignKey("pairs.id", ondelete="CASCADE"), primary_key=True)
-    revision: Mapped[str] = mapped_column(String(32))
-    options: Mapped[list[dict]] = mapped_column(JSON)
-    votes: Mapped[dict] = mapped_column(JSON)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    personality: Mapped[str] = mapped_column(String(300), default="")
+    bio: Mapped[str] = mapped_column(String(300), default="")
 
 
 class YearSelection(Base):

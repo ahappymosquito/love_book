@@ -1,10 +1,11 @@
 "use client";
 
-// 时间线首页按视口分配书页和工具条，提供跨月搜索、往年回看、纪念日历和见面票根纪念入口。
+// 时间线首页按视口分配书页和工具条，提供搜索、回看、纪念日历、当天合并弹窗与节日惊喜。
 // 月份和今天按北京时间计算。手账和见面分别保留上次成功的数据，支持重试并忽略过期响应。
 
 import Link from "next/link";
 import { BookLookup } from "@/components/together/book-lookup";
+import { CelebrationCard, useCelebration } from "@/components/together/today-celebration";
 import { SaveSpecialDay } from "@/components/together/special-calendar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -116,6 +117,7 @@ export default function TimelinePage() {
 }
 
 function TimelineInner() {
+  const celebration = useCelebration();
   const me = useAppStore((state) => state.me);
   const openCreateWindow = useAppStore((state) => state.openCreateWindow);
   const [events, setEvents] = useState<EventSummary[] | null>(null);
@@ -391,7 +393,7 @@ function TimelineInner() {
             >
               {timelineView === "meetings" ? (
                 meetingGroups.length === 0 ? (
-                  <MeetingEmptyState onCreate={openCreateWindow} />
+                  <MeetingEmptyState />
                 ) : (
                   <MeetingTimeRiver
                     groups={meetingGroups}
@@ -407,8 +409,9 @@ function TimelineInner() {
         )}
       </main>
 
+      {celebration.items && <CelebrationCard items={celebration.items} onClose={celebration.dismiss} />}
       <AnimatePresence initial={false}>
-        {cyclePrompt && (
+        {celebration.canPrompt && cyclePrompt && (
           <CycleCheckInPrompt
             daysLeft={cyclePrompt.daysLeft}
             nextPeriodStart={cyclePrompt.nextPeriodStart}
@@ -603,6 +606,8 @@ function MeetingGroup({
             <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
             导出这次见面
           </Link>
+          <Link className="focus-ring mx-2 inline-flex min-h-10 items-center text-xs font-medium text-rose-deep hover:underline"
+            href={`/todo?meeting=${group.session.id}`}>查看约会记录</Link>
           <SaveSpecialDay title={group.session.title} source={{ meeting_id: group.session.id }} />
         </div>
         <span className="scrapbook-ticket-stamp" aria-hidden="true">
@@ -669,7 +674,7 @@ function MeetingRiverEvent({ event }: { event: EventSummary }) {
   );
 }
 
-function MeetingEmptyState({ onCreate }: { onCreate: () => void }) {
+function MeetingEmptyState() {
   return (
     <section className="scrapbook-page scrapbook-paper-grid p-5 sm:p-6">
       <div className="min-w-0">
@@ -681,16 +686,15 @@ function MeetingEmptyState({ onCreate }: { onCreate: () => void }) {
           下次见面时，把那一天贴进这本手账里。
         </h2>
         <p className="mt-3 max-w-xl font-sc text-sm leading-relaxed text-ink-soft">
-          点「记一次见面」，那几天里写下的小事都会收进来。以前的小事，也可以在详情里点日历爱心补上。
+          选好相聚的日子，吃过的饭、拍下的照片和彼此的心情可以分几次写，最后汇成一篇手账。
         </p>
-        <button
-          type="button"
-          onClick={onCreate}
+        <Link
+          href="/todo?record=1"
           className="btn-primary mt-5 inline-flex min-h-12 items-center gap-2 rounded-full px-5 font-sc text-sm font-medium focus-ring"
         >
           <Plus className="h-4 w-4" />
           记一次见面
-        </button>
+        </Link>
       </div>
     </section>
   );

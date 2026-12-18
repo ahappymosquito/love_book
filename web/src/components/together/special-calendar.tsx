@@ -1,6 +1,6 @@
 "use client";
 
-// A month-by-month view of anniversaries, birthdays and traditional festivals with editable keepsakes.
+// Shared date calendar with recurrence rules, editable keepsakes and same-day surprise replay.
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CalendarHeart, ChevronLeft, ChevronRight, Plus } from "lucide-react";
@@ -11,6 +11,9 @@ import { daysInMonth, shiftMonthKey } from "@/lib/journal-book";
 import type { SpecialDay } from "@/lib/together";
 import { cn } from "@/lib/cn";
 import { BookPanel } from "./panel";
+import { remindersFor } from "@/lib/celebrations";
+import { surpriseNames } from "./festival-surprises";
+import { CelebrationCard } from "./today-celebration";
 
 type Source = { event_id: number } | { meeting_id: number };
 const path = "/together/days";
@@ -27,6 +30,7 @@ function DayForm({ title, source, day, done }: { title: string; source?: Source;
         method: "POST", json: { label: label.trim(), ...(source ?? { day: date }) }, silent: true,
       });
       toast.success("已记进纪念日历");
+      window.dispatchEvent(new Event("love-book:dates-changed"));
       done(saved);
     } catch (error) {
       toast.error(error instanceof APIError && error.status === 409 ? "请在纪念日历查看已保存的日子，或确认原记录已解锁" : friendlyErrorMessage(error));
@@ -67,6 +71,7 @@ function DayRow({ item, today, reload }: { item: SpecialDay; today: string; relo
     try {
       await apiRequest(`${path}/${item.id}`, deleting ? { method: "DELETE" } : { method: "PATCH", json: { label } });
       setEdit(false);
+      window.dispatchEvent(new Event("love-book:dates-changed"));
       reload();
     } catch { /* Keep the editor open on failure. */ }
     finally { setBusy(false); }
@@ -105,6 +110,8 @@ export function SpecialCalendar({ initial, onLookBack, firstYears }: {
   const [status, setStatus] = useState<"loading" | "failed" | "ready">("loading");
   const [selected, setSelected] = useState("");
   const [onlyOurs, setOnlyOurs] = useState(false);
+  const [replay, setReplay] = useState(false);
+  const reminders = remindersFor(items, today, surpriseNames);
   const year = Number(month.slice(0, 4));
   useEffect(() => {
     const abort = new AbortController();
@@ -122,6 +129,19 @@ export function SpecialCalendar({ initial, onLookBack, firstYears }: {
   const days = items.filter((item) => item.day.startsWith(month) && (!onlyOurs || item.kind !== "festival"));
   const offset = (new Date(month + "-01T00:00:00Z").getUTCDay() + 6) % 7;
   return <div className="space-y-3">
+    <details className="rounded-2xl bg-cream/70 px-4 py-3 text-sm leading-6 text-ink-soft">
+      <summary className="cursor-pointer font-medium text-ink">纪念日怎么算？</summary>
+      <ul className="mt-2 list-disc space-y-1 pl-4">
+        <li>按北京时间，恋爱开始当天是第 1 天。每 100 天、第 520 天和第 1314 天都纪念。</li>
+        <li>每过 7 天满一周。每月同号满一个月，缺少这一天就跳过。满 12 个月时只记周年。</li>
+        <li>生日、周年和自定义日期每年同月同日纪念，2 月 29 日遇平年提前到 2 月 28 日。见面取首日，小事取发生日。</li>
+        <li>首页当天合并提醒生日、自定义纪念日、百天、520 天、1314 天、周年和特别节日。关闭后，同一账号在这台浏览器上当天不再重复提醒，新增纪念日除外。</li>
+        <li>特别节日包括{surpriseNames.join("、")}。整周、整月和其他节日可以在日历里查看。</li>
+      </ul>
+    </details>
+    {status === "ready" && reminders.length > 0 && <button type="button" className="btn-ghost min-h-11 w-full text-rose-deep"
+      onClick={() => setReplay(true)}>重看今天的惊喜</button>}
+    {replay && reminders.length > 0 && <CelebrationCard items={reminders} onClose={() => setReplay(false)} />}
     <div className="flex items-center justify-between">
       <button className="focus-ring grid size-11 place-items-center rounded-full" disabled={month <= "1901-01"} aria-label="上个月" onClick={() => move(shiftMonthKey(month, -1))}><ChevronLeft size={18} /></button>
       <label className="relative min-w-0 font-semibold">{year} 年 {Number(month.slice(-2))} 月
@@ -162,7 +182,7 @@ export function SpecialCalendar({ initial, onLookBack, firstYears }: {
       <ul>{days.filter((d) => !selected || d.day === selected).map((item) =>
         <DayRow key={`${item.kind}-${item.day}-${item.id ?? item.label}`} item={item} today={today} reload={() => setReload(reload + 1)} />)}</ul>
       {selected && !days.some((d) => d.day === selected) && <p className="text-sm text-ink-muted">这天还没有特别的记号。</p>}
-      <Link href="/me" className="inline-flex min-h-11 items-center text-sm text-rose-deep underline">去小档案填写生日</Link>
+      <Link href="/us" className="inline-flex min-h-11 items-center text-sm text-rose-deep underline">去我们的档案填写生日</Link>
     </>}
   </div>;
 }

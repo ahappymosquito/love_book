@@ -1,15 +1,16 @@
 "use client";
 
-// Shared creator for memories, meetings, gifts and the optional question of the day, in a sheet or on /create.
+// Create memories and gifts here, or continue a whole meeting in the shared diary.
 
 import { useState } from "react";
-import { ArrowLeft, CalendarHeart, Gift, MessageCircleHeart, Sparkles } from "lucide-react";
-import { DailyQuestion } from "@/components/together/question";
+import { useRouter } from "next/navigation";
+import { useAppStore } from "@/lib/store";
+import { ArrowLeft, CalendarHeart, Gift, Sparkles } from "lucide-react";
 import { CreateEventForm } from "@/components/create-event-form";
 import { GiftWrapForm } from "@/components/gift-wrap-form";
 import type { EventDetail } from "@/lib/types";
 
-type CreateKind = "memory" | "offline_meeting" | "gift" | "question";
+type CreateKind = "memory" | "offline_meeting" | "gift";
 
 const OPTIONS = [
   {
@@ -23,7 +24,7 @@ const OPTIONS = [
     value: "offline_meeting" as const,
     icon: CalendarHeart,
     title: "记一次见面",
-    description: "把一起度过的日子收进来",
+    description: "边约会边记，最后一起收进手账",
     tone: "bg-sage/16 text-ink-soft",
   },
   {
@@ -43,15 +44,18 @@ export function CreateFlow({
   onStepChange?: (step: "choose" | "form") => void;
 }) {
   const [kind, setKindState] = useState<CreateKind | null>(null);
+  const router = useRouter();
 
   function setKind(next: CreateKind | null) {
+    if (next === "offline_meeting") {
+      useAppStore.getState().closeCreateWindow();
+      router.push("/todo?record=1");
+      return;
+    }
     setKindState(next);
     onStepChange?.(next ? "form" : "choose");
   }
 
-  if (kind === "question") {
-    return <FlowStep onBack={() => setKind(null)}><DailyQuestion onCreated={onCreated} /></FlowStep>;
-  }
   if (kind === "gift") {
     return <FlowStep onBack={() => setKind(null)}><GiftWrapForm onCreated={onCreated} /></FlowStep>;
   }
@@ -86,9 +90,6 @@ export function CreateFlow({
           );
         })}
       </div>
-      <button type="button" onClick={() => setKind("question")} className="focus-ring mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-rose/10 px-3 text-sm font-semibold text-rose-deep">
-        <MessageCircleHeart size={18} />今天一起答<span className="font-normal text-ink-soft">· 每天一个小问题</span>
-      </button>
     </section>
   );
 }

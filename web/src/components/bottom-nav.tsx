@@ -1,6 +1,6 @@
 "use client";
 
-// Authenticated five-slot Liquid Glass navigation with unified shared-lens motion, mobile-safe width, and a prominent create action; on desktop its width follows the shared page-width table so it lines up with the header and main content.
+// Authenticated five-slot navigation including the couple character selector with unified shared-lens motion, mobile-safe width, and a prominent create action; on desktop its width follows the shared page-width table so it lines up with the header and main content.
 // 往下滑读内容时底栏收起，往上滑、回到顶部附近、滑到页面底部、切换页面或打开创建窗口时立刻回来；收起状态写到 <html data-nav-hidden>，
 // 让依赖 --lb-nav-clearance 的浮层（周期快速记录、提醒卡片）一起下移。减弱动效时只做淡入淡出。
 
@@ -9,14 +9,14 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BookHeart, CalendarCheck2, CalendarHeart, Moon } from "lucide-react";
+import { BookHeart, UsersRound, CalendarHeart, Moon } from "lucide-react";
 import { CreateNavAction } from "./create-nav-action";
 import { cn } from "@/lib/cn";
 import { MOTION_TRANSITIONS } from "@/lib/motion";
 import { PAGE_CHROME_WIDTH_SM_CLASS, pageWidthForPath } from "@/lib/page-width";
 import { useAppStore } from "@/lib/store";
 
-const USER_APP_PREFIXES = ["/timeline", "/love-receipts", "/create", "/cycle", "/todo", "/habits", "/me"];
+const USER_APP_PREFIXES = ["/timeline", "/love-receipts", "/create", "/cycle", "/todo", "/us", "/me"];
 const TOP_ZONE_PX = 80;
 const HIDE_AFTER_PX = 140;
 const DIRECTION_SLOP_PX = 6;
@@ -26,11 +26,11 @@ function isUserAppPath(pathname: string): boolean {
   return USER_APP_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
-function activeKey(pathname: string): "timeline" | "cycle" | "create" | "todo" | "habits" | "me" {
+function activeKey(pathname: string): "timeline" | "cycle" | "create" | "todo" | "us" | "me" {
   if (pathname.startsWith("/cycle")) return "cycle";
   if (pathname.startsWith("/create")) return "create";
   if (pathname.startsWith("/todo")) return "todo";
-  if (pathname.startsWith("/habits")) return "habits";
+  if (pathname.startsWith("/us")) return "us";
   if (pathname.startsWith("/me")) return "me";
   return "timeline";
 }
@@ -123,7 +123,7 @@ export function BottomNav() {
           }}
         />
         <NavItem href="/todo" label="约会" active={createWindowPhase === "closed" && active === "todo"} reducedMotion={reducedMotion} icon={<CalendarHeart className="h-5 w-5" />} />
-        <NavItem href="/habits" label="习惯" active={createWindowPhase === "closed" && active === "habits"} reducedMotion={reducedMotion} icon={<CalendarCheck2 className="h-5 w-5" />} />
+        <NavItem href="/us" label="我们" active={createWindowPhase === "closed" && active === "us"} reducedMotion={reducedMotion} icon={<UsersRound className="h-5 w-5" />} />
       </div>
     </motion.nav>
   );

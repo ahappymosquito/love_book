@@ -1,4 +1,4 @@
-"""Pydantic 契约，涵盖双人问答、手账和礼物、见面计划、周期和习惯、账号、媒体、跑酷与管理接口。"""
+"""Pydantic 契约，涵盖手账和礼物、见面记录及计划邀请、周期、旧习惯、账号、媒体和管理接口。"""
 
 from datetime import date, datetime, timezone
 from typing import Literal
@@ -298,6 +298,7 @@ class SubmissionState(APIModel):
 
 
 class MeetingSessionCreate(APIModel):
+    purpose: Literal["plan", "diary"] = "plan"
     title: str = Field(min_length=1, max_length=200)
     started_on: date
     ended_on: date

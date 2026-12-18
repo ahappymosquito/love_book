@@ -1,14 +1,15 @@
 "use client";
 
-// 约会计划支持候选日期投票、查看对方偏好、编辑或切换见面、倒计时和准备进度，新建后邀请对方一起排。
-// 主体参考 Notion 日历：MeetingDayPlanner 把见面的每一天排成时间网格，点空白格就地加一件事，拖动卡片换时间；右侧是“还没排时间”的吃/玩/住、
-// “出发前要准备”清单、上次没赶上的事（可一键放进这次见面）和“一起做过的”（可写进手账）。分类只有吃 / 玩 / 住 / 准备。
+// 约会首页按见面分次记录、汇总手账，行程页保留日期时间网格和准备清单。
 // 详情面板可编辑内容和排期、写留言。只在点选时打开系统图片选择器，按顺序上传多张照片。
 // 每 8 秒后台刷新：页面隐藏时跳过、失败保留上次数据并只提示一次，用请求序号丢弃过期响应；?meeting=ID（邮件链接）直接打开那次见面。
 
-import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { PlanExtras } from "@/components/together/date-poll";
+import { Suspense, FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { MeetingDiary } from "@/components/together/meeting-diary";
+import { Preferences } from "@/components/together/preferences";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { diaryMeeting } from "@/lib/meeting-diary";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Backpack,
@@ -109,7 +110,7 @@ function isPlaced(item: TodoItemOut, meeting: TodoMeetingOut): boolean {
 export default function TodoPage() {
   return (
     <AuthGate>
-      <TodoInner />
+      <Suspense fallback={<PlanSkeleton />}><TodoInner /></Suspense>
     </AuthGate>
   );
 }
@@ -121,11 +122,10 @@ function TodoInner() {
   const [plan, setPlan] = useState<TodoPlanOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [selectedMeetingId, setSelectedMeetingId] = useState<number | null>(() => {
-    if (typeof window === "undefined") return null;
-    const fromUrl = Number(new URLSearchParams(window.location.search).get("meeting"));
-    return Number.isInteger(fromUrl) && fromUrl > 0 ? fromUrl : null;
-  });
+  const query = useSearchParams();
+  const [view, setView] = useState<"diary" | "plan">("diary");
+  const [selectedMeetingId, setSelectedMeetingId] = useState<number | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [meetingDialog, setMeetingDialog] = useState<"create" | "edit" | null>(null);
   const [busyIds, setBusyIds] = useState<Set<number>>(() => new Set());
@@ -190,10 +190,32 @@ function TodoInner() {
     return () => window.clearTimeout(timer);
   }, [highlightId]);
 
+  const intent = query.toString();
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!plan || handled.current === intent) return;
+    handled.current = intent;
+    const params = new URLSearchParams(intent);
+    const target = plan.meetings.find((entry) => entry.id === Number(params.get("meeting")));
+    if (target) {
+      setSelectedMeetingId(target.id);
+      setView(target.started_on > today ? "plan" : "diary");
+    } else if (params.has("record")) {
+      const current = plan.meetings.find((entry) => entry.started_on <= today && entry.ended_on >= today);
+      setView("diary");
+      if (current) setSelectedMeetingId(current.id);
+      else setMeetingDialog("create");
+      router.replace("/todo", { scroll: false });
+    }
+  }, [plan, intent, router, today]);
+  function canLeave() {
+    return !dirty || window.confirm("还有没保存的内容，要放弃这段记录吗？");
+  }
+
   const items = useMemo(() => plan?.items ?? [], [plan]);
   const meetingsById = useMemo(() => new Map((plan?.meetings ?? []).map((meeting) => [meeting.id, meeting])), [plan]);
   const upcomingMeetings = useMemo(() => (plan?.meetings ?? []).filter((meeting) => meeting.ended_on >= today), [plan, today]);
-  const meeting =
+  const meeting = view === "diary" ? diaryMeeting(plan?.meetings ?? [], today, selectedMeetingId) :
     (selectedMeetingId != null ? upcomingMeetings.find((entry) => entry.id === selectedMeetingId) : undefined) ??
     (plan?.focus_meeting_id != null ? meetingsById.get(plan.focus_meeting_id) : undefined) ??
     null;
@@ -312,22 +334,8 @@ function TodoInner() {
     }
   }
 
-  async function writeJournal(item: TodoItemOut) {
-    if (item.journal_event_id) {
-      router.push(`/timeline/${item.journal_event_id}`);
-      return;
-    }
-    if (busyIds.has(item.id)) return;
-    setBusy(item.id, true);
-    try {
-      const result = await api.writeTodoIntoJournal(item.id);
-      markLocalChange();
-      replaceItem({ ...item, journal_event_id: result.event_id });
-      toast.success(result.created ? "写进手账啦" : "这件事已经在手账里了");
-      router.push(`/timeline/${result.event_id}`);
-    } catch {
-      setBusy(item.id, false);
-    }
+  function openJournal(item: TodoItemOut) {
+    if (item.journal_event_id) router.push(`/timeline/${item.journal_event_id}`);
   }
 
   const rowProps = (item: TodoItemOut) => ({
@@ -340,7 +348,7 @@ function TodoInner() {
 
   return (
     <div className="viewport-guard min-h-dvh pb-[calc(env(safe-area-inset-bottom,0px)+9rem)] text-ink">
-      <AppHeader title="约会计划" subtitle="定好日子，一起排每一天" />
+      <AppHeader title="约会" subtitle="从见面到告别，记下这一路" />
 
       <main className={cn("mx-auto w-full min-w-0 px-4 pt-4 sm:px-6 sm:pt-5", PAGE_MAIN_WIDTH_CLASS["7xl"])}>
         {loading && !plan ? (
@@ -349,6 +357,25 @@ function TodoInner() {
           <LoadFailed onRetry={() => void load()} />
         ) : (
           <>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl<"diary" | "plan"> value={view} ariaLabel="约会视图" layoutId="date-view"
+                options={[{ value: "diary", label: "约会记录" }, { value: "plan", label: "行程计划" }]}
+                onChange={(next) => { if (next !== view && canLeave()) { setDirty(false); setView(next); } }} />
+              {view === "diary" && meeting && <button type="button" className="btn-ghost inline-flex min-h-11 items-center gap-1 px-3 text-sm"
+                onClick={() => { if (canLeave()) setMeetingDialog("create"); }}><Plus size={16} />记一次见面</button>}
+            </div>
+            {loadFailed && <p className="mb-3 text-sm text-ink-soft">暂时没连上，显示的是上次同步的内容。</p>}
+            {view === "diary" ? <>
+              {!meeting ? <section className="content-surface mx-auto max-w-xl px-6 py-12 text-center">
+                <CalendarHeart className="mx-auto mb-4 size-10 text-rose-deep" />
+                <h2 className="font-display text-xl font-semibold">从哪次见面开始记？</h2>
+                <p className="mx-auto my-4 max-w-sm text-sm leading-7 text-ink-soft">先定下这次见面的日子。吃过的饭、住过的地方和路上的照片都可以慢慢补，最后一起收进手账。</p>
+                <button type="button" onClick={() => setMeetingDialog("create")} className="btn-primary px-6">记一次见面</button>
+              </section> : <MeetingDiary key={meeting.id} meeting={meeting} today={today} meetings={plan.meetings}
+                names={names} onDirty={setDirty} onEdit={() => setMeetingDialog("edit")}
+                onSelect={(id) => { if (canLeave()) { setDirty(false); setSelectedMeetingId(id); } }}
+                onPlan={() => { setSelectedMeetingId(meeting.id); setView("plan"); }} />}
+            </> : <>
             <MeetingHero
               meeting={meeting}
               upcoming={upcomingMeetings}
@@ -359,8 +386,7 @@ function TodoInner() {
               onCreate={() => setMeetingDialog("create")}
               onEdit={() => setMeetingDialog("edit")}
             />
-            <PlanExtras today={today} onSaved={async (saved) => { setSelectedMeetingId(saved.id); await load(); }} />
-            {loadFailed && <p className="mt-3 px-1 font-sc text-xs text-ink-muted">暂时没连上，显示的是上次同步的计划。</p>}
+            <Preferences />
 
             <div className="mt-4 grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
               {meeting ? (
@@ -454,7 +480,7 @@ function TodoInner() {
                       className="flex min-h-12 w-full items-center justify-between rounded-2xl px-3 text-left hover:bg-peach/8 focus-ring">
                       <span>
                         <span className="block font-display text-base font-semibold text-ink">一起做过的</span>
-                        <span className="block font-sc text-xs text-ink-muted">{history.length} 件，可以随时写进手账</span>
+                        <span className="block font-sc text-xs text-ink-muted">{history.length} 件</span>
                       </span>
                       <ChevronRight className={cn("h-4 w-4 text-ink-muted transition", historyOpen && "rotate-90")} />
                     </button>
@@ -463,7 +489,7 @@ function TodoInner() {
                         {history.slice(0, 60).map((item) => (
                           <ItemRow key={item.id} {...rowProps(item)} highlighted={false} showCategory
                             doneBy={item.completed_by_id != null ? names.get(item.completed_by_id) : undefined}
-                            onJournal={() => void writeJournal(item)} />
+                            onJournal={item.journal_event_id ? () => openJournal(item) : undefined} />
                         ))}
                       </ul>
                     </MotionCollapse>
@@ -471,6 +497,7 @@ function TodoInner() {
                 )}
               </div>
             </div>
+            </>}
           </>
         )}
       </main>
@@ -490,7 +517,7 @@ function TodoInner() {
               replaceItem(next);
             }}
             onToggle={(item) => toggleComplete(item)}
-            onJournal={(item) => writeJournal(item)}
+            onJournal={openJournal}
             onDeleted={(id) => {
               markLocalChange();
               setPlan((current) => (current ? { ...current, items: current.items.filter((item) => item.id !== id) } : current));
@@ -503,10 +530,13 @@ function TodoInner() {
       <MeetingEditorDialog
         open={meetingDialog !== null}
         session={meetingDialog === "edit" && meeting ? { ...meeting, started_at: null, ended_at: null } : null}
-        createDefaults={meetingDialog === "create" ? defaultMeetingDates(today) : undefined}
+        diary={view === "diary"}
+        createDefaults={meetingDialog === "create" ? view === "diary"
+          ? { title: "", started_on: today, ended_on: today } : defaultMeetingDates(today) : undefined}
         onOpenChange={(open) => !open && setMeetingDialog(null)}
         onSaved={async (saved) => {
           setSelectedMeetingId(saved.id);
+          if (saved.started_on > today) setView("plan");
           await load();
         }}
         onDeleted={async () => {
@@ -773,7 +803,7 @@ function ItemRow({
             item.journal_event_id ? "text-ink-soft hover:bg-peach/14" : "bg-peach/26 text-rose-deep hover:bg-peach/36",
           )}>
           {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BookHeart className="h-3.5 w-3.5" />}
-          {item.journal_event_id ? "去手账看看" : "写进手账"}
+          去手账看看
         </button>
       )}
     </motion.li>
@@ -828,7 +858,7 @@ function TodoDetailPanel({
   onClose: () => void;
   onChanged: (item: TodoItemOut) => void;
   onToggle: (item: TodoItemOut) => Promise<void>;
-  onJournal: (item: TodoItemOut) => Promise<void>;
+  onJournal: (item: TodoItemOut) => void;
   onDeleted: (id: number) => void;
 }) {
   const reducedMotion = useReducedMotion();
@@ -1046,14 +1076,14 @@ function TodoDetailPanel({
                       {current.completed_by_id != null ? `${names.get(current.completed_by_id) ?? "TA"}标记了完成` : "已经完成"} · {formatRelative(current.completed_at)}
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => void onJournal(current)} className="btn-primary inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-sc text-sm font-medium focus-ring">
-                        <BookHeart className="h-4 w-4" />{current.journal_event_id ? "去手账看看" : "写进手账"}
-                      </button>
+                      {current.journal_event_id && <button type="button" onClick={() => onJournal(current)} className="btn-primary inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-sc text-sm font-medium focus-ring">
+                        <BookHeart className="h-4 w-4" />去手账看看
+                      </button>}
                       <button type="button" onClick={() => void onToggle(current)} className="btn-ghost inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-sc text-sm focus-ring">
                         <RotateCcw className="h-4 w-4" />还没做完
                       </button>
                     </div>
-                    {!current.journal_event_id && <p className="mt-2 font-sc text-xs text-ink-muted">描述、留言和照片会一起写进手账。</p>}
+
                   </>
                 ) : (
                   <button type="button" onClick={() => void onToggle(current)} className="btn-primary inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 font-sc text-sm font-medium focus-ring">

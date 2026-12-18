@@ -1,27 +1,27 @@
 "use client";
 
-// Shared meeting editor with merge preview, cancellation and confirmation of dates agreed in a poll.
-// With `createDefaults` and no session it plans a new (possibly future) meeting instead (the backend emails the partner an invite to plan it); overlaps still merge into the earlier one.
+// Shared meeting editor with merge preview and cancellation for a planned or recorded meeting.
+// Only new plans send invitations. Recording a date in the diary quietly creates or merges its date range.
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, Loader2, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { api, apiRequest, APIError } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { MeetingSessionLite, MeetingSessionOut } from "@/lib/types";
 import { ConfirmDialog } from "./confirm-dialog";
 
 interface Props {
   open: boolean;
+  diary?: boolean;
   session: MeetingSessionLite | null;
   createDefaults?: { title: string; started_on: string; ended_on: string };
-  pollRevision?: string;
   onOpenChange: (open: boolean) => void;
   onSaved: (session: MeetingSessionOut) => void | Promise<void>;
   onDeleted: () => void | Promise<void>;
 }
 
-export function MeetingEditorDialog({ open, session, createDefaults, pollRevision, onOpenChange, onSaved, onDeleted }: Props) {
+export function MeetingEditorDialog({ open, session, diary, createDefaults, onOpenChange, onSaved, onDeleted }: Props) {
   const reducedMotion = useReducedMotion();
   const creating = !session && Boolean(createDefaults);
   const [title, setTitle] = useState("");
@@ -43,7 +43,7 @@ export function MeetingEditorDialog({ open, session, createDefaults, pollRevisio
     api.listMeetingSessions().then(setSessions).catch(() => setSessions([]));
     // createDefaults is a fresh object on each parent render; only reopening should reset the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, session]);
+  }, [open, session?.id]);
 
   const overlaps = useMemo(() => {
     if ((!session && !creating) || !startedOn || !endedOn || startedOn > endedOn) return [];
@@ -71,17 +71,12 @@ export function MeetingEditorDialog({ open, session, createDefaults, pollRevisio
       const payload = { title: title.trim(), started_on: startedOn, ended_on: endedOn };
       const saved = session
         ? await api.updateMeetingSession(session.id, payload)
-        : pollRevision
-          ? await apiRequest<MeetingSessionOut>("/together/poll/confirm", { method: "POST", json: { ...payload, revision: pollRevision } })
-          : await api.createMeetingSession(payload);
+        : await api.createMeetingSession({ ...payload, purpose: diary ? "diary" : "plan" });
       await onSaved(saved);
-      toast.success(overlaps.length ? "见面已合并" : session ? "见面信息已保存" : "下一次见面定好啦");
+      toast.success(overlaps.length ? "见面已合并" : session || diary ? "见面信息已保存" : "下一次见面定好啦");
       onOpenChange(false);
-    } catch (error) {
-      if (pollRevision && error instanceof APIError && error.status === 409) {
-        onOpenChange(false);
-        toast.info("投票有变化，请重新确认日期");
-      }
+    } catch {
+      // The shared API client reports errors. Keep the draft open for retry.
     } finally {
       setSaving(false);
     }
@@ -115,9 +110,9 @@ export function MeetingEditorDialog({ open, session, createDefaults, pollRevisio
         >
           <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line sm:hidden" />
           <div className="flex items-start justify-between gap-4">
-            <div><h2 id="meeting-editor-title" className="font-display text-xl font-semibold text-ink">{creating ? "定下一次见面" : "编辑这次见面"}</h2>
+            <div><h2 id="meeting-editor-title" className="font-display text-xl font-semibold text-ink">{creating ? diary ? "记一次见面" : "定下一次见面" : "编辑这次见面"}</h2>
               <p className="mt-1 font-sc text-sm leading-6 text-ink-soft">
-                {creating ? "定好日子会发邮件告诉 TA，一起把每天想做的事排进来。" : "日期范围内的小事会自动收进这次见面。"}
+                {creating ? diary ? "选好相聚的日子，随时回来补写你们的约会。" : "定好日子会发邮件告诉 TA，一起把每天想做的事排进来。" : "日期范围内的小事和约会片段会自动收进这次见面。"}
               </p></div>
             <button className="focus-ring grid size-11 shrink-0 place-items-center rounded-full text-ink-soft hover:bg-rose-soft/60"
               onClick={() => onOpenChange(false)} disabled={saving} aria-label="关闭"><X className="size-5" /></button>
@@ -129,10 +124,10 @@ export function MeetingEditorDialog({ open, session, createDefaults, pollRevisio
                 onChange={(event) => setTitle(event.target.value)} /></label>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block font-sc text-sm text-ink">开始日期
-                <input type="date" className="input-field mt-2 w-full min-w-0" value={startedOn} disabled={saving || !!pollRevision}
+                <input type="date" className="input-field mt-2 w-full min-w-0" value={startedOn} disabled={saving}
                   onChange={(event) => setStartedOn(event.target.value)} /></label>
               <label className="block font-sc text-sm text-ink">结束日期
-                <input type="date" className="input-field mt-2 w-full min-w-0" value={endedOn} min={startedOn || undefined} disabled={saving || !!pollRevision}
+                <input type="date" className="input-field mt-2 w-full min-w-0" value={endedOn} min={startedOn || undefined} disabled={saving}
                   onChange={(event) => setEndedOn(event.target.value)} /></label>
             </div>
           </div>
@@ -150,7 +145,7 @@ export function MeetingEditorDialog({ open, session, createDefaults, pollRevisio
       </motion.div>}
     </AnimatePresence>
     <ConfirmDialog open={confirmDelete} title="取消这次见面？"
-      description="这个日期范围会被删除，其中的小事会按剩余见面范围重新归类，约会计划里的事项会取下日程，留在“没赶上的”里。"
+      description="小事会重新归类，计划会取下日程。约会片段会保留，以后重新选中这些日期就能看到。"
       confirmLabel="确认取消" destructive loading={deleting} onConfirm={remove}
       onCancel={() => !deleting && setConfirmDelete(false)} />
   </>;

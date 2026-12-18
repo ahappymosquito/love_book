@@ -7,22 +7,24 @@
 > 🗄️ **媒体存储**：图片原图和缩略图写入 `MEDIA_ROOT`，数据库只保存相对 `storage_key`；旧 `images.data` / `images.thumb_data` 记录仍可回退读取。升级前已有的 `voices` 表和媒体文件会原样保留为不可达备份，不再通过产品接口读取。
 > 🏷️ **版本与镜像**：根目录 `VERSION` 是前后端唯一应用版本；普通提交只验证，只有与它一致的 `vX.Y.Z` 标签才发布同版本 GHCR 镜像。完整流程见 [`VERSIONING.md`](VERSIONING.md)。
 
-## 双人问答、纪念日历、投票与年度回忆录
+## 双人档案、纪念日历、约会记录与年度回忆录
 
-`/together` 下的接口都使用当前 Bearer 身份和当前情侣关系。未登录返回 401，已合上手账返回 410。写操作在响应前提交。首次启动通过 SQLAlchemy 新建 `question_days`、`member_cards`、`keepsakes`、`date_polls`、`year_selections` 五张表。
+`/together` 和 `/meeting-diary` 下的接口都使用当前 Bearer 身份和当前情侣关系。未登录返回 401，已合上手账返回 410。写操作在响应前提交。启动时按需创建 `member_cards`、`character_profiles`、`keepsakes`、`meeting_notes` 和 `year_selections`。旧问答保留 `question_days` 关联与互锁规则，不提供新问答或日期投票接口。
 
 | 方法与路径 | 约定 |
 | --- | --- |
-| `GET /together/question` | 按北京时间返回 `day`、`prompt`、可空 `event_id` 和本人是否已答 `answered`。只读不生成空记录。 |
-| `POST /together/question` | 提交 `day`、`text`（去除首尾空白后 1–1500 字）。同一对同一天共用一条 `mutual_submit` 事件，答案以评论保存。重复提交返回已有详情。已有问题可以补答，不允许另建历史题。`EventDetail.question_day` 标明问答日期，普通事件为 null。 |
-| `GET /together/cards`、`PUT /together/cards` | 返回 `mine` 与 `partner`。PUT 仅覆盖本人卡片。`birthday` 为 `MM-DD` 或 null，`food`、`likes`、`other` 各至多 300 字，空字符串清除该项。 |
-| `GET /together/days?year=2026` | 返回 1901–2099 指定年的日期列表，按日期排序。`kind` 为 `week/month/hundred/year/birthday/custom/festival`，同一天可有多条。 |
+| `GET /together/cards`、`PUT /together/cards` | 返回 `mine`、`partner` 和用于双方一致选角的 `lulu_user_id`。PUT 仅覆盖本人卡片。`birthday` 为 `MM-DD` 或 null，`personality`、`bio`、`food`、`likes`、`other` 各至多 300 字，空字符串清除该项。 |
+| `GET /together/days?year=2026` | 返回 1901–2099 指定年的日期列表，按日期排序。`kind` 为 `week/month/hundred/year/birthday/custom/festival`，同一天可有多条。可加 `on_day=YYYY-MM-DD` 只取一天，年份不符返回 422。 |
 | `POST /together/days` | 传 `label`（1–60 字）和 `day`、`event_id`、`meeting_id` 三选一。同一来源只能纪念一次，重复或尚未共享返回 409。 |
 | `PATCH /together/days/{id}`、`DELETE /together/days/{id}` | 更改自定义纪念日的 `label` 或取消纪念，均返回 204。原记录保留。发生日或见面开始日变更时更新纪念日。原记录重新锁定时隐藏，删除时解除关联并移除对应纪念日。 |
-| `GET /together/poll`、`POST /together/poll` | 每对同时一份投票，无活动投票返回 null。POST 的 `options` 为 2–8 个不同日期范围，每项含 `started_on`、`ended_on`，可以同日。 |
-| `POST /together/poll/options`、`PUT /together/poll` | 加日期传 `revision` 和日期范围。投票传 `revision`、从零开始的原始 `index`、`choice`（`yes/maybe/no`）。返回双方按原顺序排列的 `mine`、`partner`，未选为 null。 |
-| `POST /together/poll/confirm`、`DELETE /together/poll/{revision}` | 确认传 `revision`、`title` 和原候选起止日。仅共同同意且尚未过期的日期可确认。消费投票和创建见面一次提交，复用合并和邀请规则。DELETE 直接结束投票。过期版本返回 409。 |
 | `GET /together/yearbook/{year}`、`PUT /together/yearbook/{year}` | GET 返回年度照片候选 `journal`、`revision` 和 `picks`。PUT 提交后两项，首次版本为 null。按 `YYYY-MM` 保存 `image_id` 与 `caption`（至多 100 字），图片为 null 时跳过该月。版本冲突 409，照片已不可见、跨月或跨情侣引用 422。 |
+| `GET /meeting-diary/{meeting_id}` | 双方按日期和写入顺序查看此次见面的 `notes` 与可空的汇总事件 `summary_id`。每段包含编号、作者、日期、主题、正文、心情、照片数及关联的汇总编号。 |
+| `POST /meeting-diary/{meeting_id}/notes` | multipart 提交见面范围内不晚于今天的 `day`、`topic`（food/play/stay/mood/photo）、`request_id`（8–64 位字母、数字、下划线或连字符）。`body` 最多 1500 字，`mood` 最多 20 字，`photos` 最多 6 张，三者至少一项有内容。成功返回 201 和整次记录，相同提交号重试不重复写入。 |
+| `PATCH /meeting-diary/{meeting_id}/notes/{note_id}`、`DELETE /meeting-diary/{meeting_id}/notes/{note_id}` | 仅原作者可修改或删除尚未汇总的片段。PATCH 提交 `day/topic/body/mood` 四项，保留原照片。DELETE 删除整段及其照片。已汇总返回 409。 |
+| `GET /meeting-diary/photos/{note_id}/{index}/{size}` | 仅当前情侣可读，编号从 0 开始，大小为 `thumb` 或 `file`。原图与缩略图放在 `MEDIA_ROOT/meeting/images`，数据库只保存引用和元数据。 |
+| `POST /meeting-diary/{meeting_id}/publish` | 双方均可把未汇总内容写成一篇仅本对可见的 `offline_meeting`，保留作者和照片。再次汇总只追加新片段，保留已有编辑与留言。空记录返回 409。删除汇总后原片段保留，可再次汇总。 |
+
+**首页弹窗**　[纪念日规则与节日扩展](CELEBRATIONS.md)列出当天弹窗的筛选、同日合并、重看和组件注册方法。
 
 **日历口径**　在一起当天为第 1 天，每第 100 天及 520、1314 天标记。满 7 天为一周，同月日满周年。2 月 29 日的生日和周年在平年落到 2 月 28 日。生日只存公历月日。固定节日、母亲节、父亲节、感恩节及农历节日均本地计算。农历和节气使用 [lunar-python](https://pypi.org/project/lunar-python/)，包含春节、除夕、元宵、清明、端午、七夕、中秋、重阳、冬至等。节日标记不代表调休安排。现有 `/auth/anniversary` 在当天合并纪念日、生日与节日文案，外部节假日服务失败仍可读取本地日历。
 
@@ -47,7 +49,7 @@
 - 两位用户都可以创建事件、提交评论、上传图片，并对可见留言添加点赞 / 倒赞 reaction。
 - 线下见面使用内部 `meeting_sessions` 作为真实见面次数统计单位，并以 `started_on / ended_on` 保存包含首尾整天的北京时间范围；范围内双方事件自动归类，标记范围外事件时自动建立同名单日见面。双方点击见面标题可同时编辑标题与日期范围，重叠范围自动合并并保留较早标题，也可取消整个见面；不再提供加号或手动归入流程，事件内容权限保持不变。
 - 任意一方可给对方包一份礼物：选包装纸、写小提示和藏在里面的话、放最多 6 张照片，可设拆开时间。拆开前收礼人只看到礼盒、小提示和送礼人；拆开后收礼人可留下感受、印章评分和反馈。
-- 约会计划按 pair 共享：定好见面日子后发邮件请对方一起排，事项分为吃 / 玩 / 住 / 准备，可排到见面里某一天的某个时段；任意一方点一下即完成，完成后一键写进手账生成时间线事件。
+- 约会记录按见面分次保存，汇总后再进入手账。行程计划单独保留，任一方勾选即可完成事项。
 - 周期页可开启邮件提醒：由开启的人选择发给对方或自己、提前几天，每个预测周期只在早上发一封。
 - 双方可通过 `GET /journal` 取得全部、日期范围或某次见面的手账数据，前端据此在线翻看或导出 HTML / PDF / 长图。
 - 事件、内容和留言 reaction 写接口会在响应返回前完成数据库提交，前端创建、评论或点 reaction 后可以立即刷新详情。
@@ -85,7 +87,9 @@ app/
       contents.py         评论、留言 reaction、图片和内容接口
       habits.py           每日习惯接口
       cycles.py           周期日历与邮件提醒设置接口
-      todos.py            约会计划、写进手账与图片接口
+      todos.py            行程计划、兼容旧记录与图片接口
+      meeting_diary.py    整次见面的片段、私密照片、修改与汇总
+      together.py         双人角色档案、日历和当天提醒
       love_receipts.py    旧回执只读接口
       users.py            私有头像下载
     image_uploads.py      图片上传落盘与提交失败时的文件清理
@@ -181,7 +185,8 @@ npm run dev
 - `/timeline/[id]` 事件详情（创建者可原地编辑标题、描述、发生时间和可见方式；日历爱心可创建见面或打开所属见面编辑窗口；评论 / 图片混排，底部输入栏支持文字和相册）
 - `/me` 我的页面（当前用户头像、用户名、邮箱、共享语录和安全密码管理）
 - `/create` 新建事件
-- `/todo` 约会计划（下一次见面倒计时与准备进度、按天排的时间网格日程、还没排时间的吃 / 玩 / 住、出发前要准备、上次没赶上的、一起做过的折叠列表；点一下完成，完成后“写进手账”直接跳到新事件；详情可改标题、分类、所属见面、哪一天几点、描述、留言和照片）
+- `/todo` 约会记录与行程计划，可按日期分次补写并汇成一篇手账。
+- `/us` 双人选角与资料，支持旋转、查看与编辑本人档案。
 - `/cycle` 周期日历 Dashboard（月 / 周 / 列表视图、筛选、首页提醒天数、邮件提醒设置和移动端详情面板）
 
 ## 前端设计上下文
@@ -583,7 +588,7 @@ Content-Type: application/json
 }
 ```
 
-未留言时 `message` 为默认句「我们已经把这本手账合上了。」。错误密码仍返回 `401`。管理端列出 pair 时带 `dissolved_at`。习惯提醒跳过已合上的 pair。
+未留言时 `message` 为默认句「我们已经把这本手账合上了。」。错误密码仍返回 `401`。管理端列出 pair 时带 `dissolved_at`。已合上的 pair 不再接收周期提醒。
 
 ### 5.4 共享语录库
 
@@ -915,7 +920,7 @@ python -m pytest tests -q
 - 创建 pair 时可设置 `love_started_on` 情侣日期；旧数据未设置时回退到 pair 创建日期。
 - 登录后的 `/timeline` 会调用 `GET /auth/anniversary`，展示“双方昵称在一起第 N 天”、520/1314/整月纪念、固定恋爱节日、中国大陆节假日/调休信息和普通日本地语录。
 - `/timeline` 把事件按发生时间 `occurred_at` 所在月份（北京时间）排成一本手账，没有发生时间时回退创建时间 `created_at`；默认翻开当前月份；书页高度固定贴合屏幕，一个月记录多时分成多页往后翻，左右划、前后按钮或月份选择器切换。前端一次性读取 `GET /events`，不按月分页请求。
-- 登录后的用户页面显示固定底边栏：首页 `/timeline`、周期 `/cycle`、中间加号“记一笔”、约会 `/todo`、习惯 `/habits`；详情页归属 Timeline，`/me` 通过顶部头像进入。
+- 登录后的用户页面显示固定底边栏：首页 `/timeline`、周期 `/cycle`、中间加号“记一笔”、约会 `/todo`、我们 `/us`；详情页归属 Timeline，`/me` 通过顶部头像进入。
 - 首页标题区不放 `/cycle`、`/todo` 快捷图标，入口统一走底边栏。
 - 首页不再常驻展示周期入口；仅在预计月经开始前本机配置的 N 天到预计当天、且今日尚未记录时弹出周期记录提醒，可进入 `/cycle?quickLog=today` 填写或选择当天暂时不写。
 - 一言模块已弃用；非特殊日后端从当前 pair 的 `quotes` 数据库语录库和 `default_quotes` 全站共享兜底语录表合并后的随机池中取一句。
@@ -936,29 +941,24 @@ python -m pytest tests -q
 - 页面文案保持“记录和预测仅供参考”，不提供医疗诊断或避孕建议。
 - 周期邮件提醒保存在 `cycle_reminder_settings`（每个 pair 一行）：`enabled`、`days_before`（默认 3，1-7）、`recipient_user_id`（默认对方，必须是 pair 双方之一，否则 422）。`GET /cycles/reminder` 额外返回 `recipient_has_email`、`next_period_start` 和 `next_send_on`。后端 lifespan 里的后台任务每天服务器本地时间 9:00 扫描：预测下次经期开始日减去提前天数 ≤ 今天 < 开始日时，给收件人发一封带入口 token 的 `/cycle` 邮件；已合上的 pair、收件人没有邮箱、没有预测时跳过。`cycle_reminder_runs` 按 `pair_id + period_start` 去重，同一个预测周期只发一次，每发成功一封立即提交。
 
-## 约会计划（/todo）
+## 约会记录与行程计划（/todo）
 
-- `/todo` 页面标题为“约会计划”：登录后从底边栏“约会”进入，复用 Bearer token 鉴权，数据按 pair 双方共享。礼物已由“包礼物 + 拆礼物”承担，不在这里重复。
-- 页面顶部是“下一次见面”：标题（点击打开共享见面编辑窗口）、日期范围、倒计时（N 天后 / 明天 / 今天正在见面第几天）和准备进度条；有多次未来见面时可切换，也可“再定一次”。还没有未来见面时显示“定下一次见面”，默认填下一个周六到周日，重叠时提示会合并进较早的见面。`/todo?meeting=ID` 直接打开那次见面。
-- 新建一次见面（`POST /meeting-sessions`）且结束日不早于北京时间今天、没有被合并进已有见面时，后端给对方发一封“{名字} 定好了下次见面”的邮件，按钮“一起排计划”带对方的入口 token 指向 `/todo?meeting=ID`；合并、修改、取消和过去的见面都不发。
+- `/todo` 默认打开“约会记录”，按见面日期分次补写。`GET /todos/plan?include_history=true` 包含过去没有计划事项的见面，默认请求沿用原范围。片段按情侣和北京时间日期归属，日期合并后随范围归组，取消见面后片段保留，重建相应日期可找回。
+- “行程计划”顶部是“下一次见面”：标题（点击打开共享见面编辑窗口）、日期范围、倒计时（N 天后 / 明天 / 今天正在见面第几天）和准备进度条；有多次未来见面时可切换，也可“再定一次”。还没有未来见面时显示“定下一次见面”，默认填下一个周六到周日，重叠时提示会合并进较早的见面。`/todo?meeting=ID` 直接打开那次见面。
+- 新建计划（`POST /meeting-sessions`，`purpose` 默认为 `plan`，约会记录使用 `diary` 且不发邀请）且结束日不早于北京时间今天、没有被合并进已有见面时，后端给对方发一封“{名字} 定好了下次见面”的邮件，按钮“一起排计划”带对方的入口 token 指向 `/todo?meeting=ID`；合并、修改、取消和过去的见面都不发。
 - 事项分类只有 `food` 吃、`play` 玩、`stay` 住、`prep` 准备。主体参考 Notion 日历：见面的每一天是一列（手机一列加日期切换，平板两列，桌面最多四列），上方“全天”行放排了日子但没定时间的事，下方是 15 分钟吸附的时间网格；点空白处就地加一件事（选分类、微调时间），拖动卡片换日子和时间，拖底边改结束时间，重叠的事并排显示，今天显示当前时间线。右侧“还没排时间”放挂在这次见面但没排日子的吃 / 玩 / 住，“出发前要准备”是准备清单，“上次没赶上的”是没挂见面或所属见面已过去还没做的事（可一键“放进这次”），“一起做过的”折叠已完成历史。
 - 事项排期字段：`scheduled_on`（见面里的某一天）、`start_minute`（0-1439）、`end_minute`（1-1440）。排期必须先挂到见面且日期在见面范围内，否则 422；只给开始时间时默认 1 小时（不超过当天结束）；结束不晚于开始返回 422；`scheduled_on=null` 同时清空时间；换到别的见面且没给新排期时清空排期。
-- 任意一方点一下圆圈即完成，再点取消；留言和照片都是可选记录，不参与完成判定。完成后行内出现“写进手账”：`POST /todos/items/{id}/journal` 用事项标题、描述和留言（`作者：内容`）生成一条公开时间线事件，复制本地可读的照片，时间取排好的时段（不晚于完成时间时），否则取完成时间（所属见面已结束时取见面最后一天 20:00，北京时间），并按日期自动归入见面；接口幂等，已写过时返回原事件，前端随即跳到 `/timeline/{id}`，之后显示“去手账看看”。手账事件被删除后可重新写入。
+- 行程事项打勾只改变进度。历史已关联的手账仍可打开。旧客户端的 `POST /todos/items/{id}/journal` 继续可用，约会页统一从整次记录汇总。
 - 详情面板（手机为覆盖底边栏的底部弹窗，`lg` 以上为右侧抽屉）可改标题、分类、所属见面（含“先不放进见面”）、哪一天和几点（或全天）、描述，写留言、传照片、删除事项；页面每 8 秒后台刷新，页面隐藏时暂停，失败保留上次数据只提示一次。
 - 取消见面时其事项解除所属见面并清空排期；见面合并时事项跟随保留下来的见面。事项操作本身不发邮件。
 - Todo 图片写入 `MEDIA_ROOT/todo/images/...`，数据库只保存 `todo_images.storage_key` / `todo_images.thumb_storage_key`，下载接口为 `/todo-images/{image_id}/file` 和 `/todo-images/{image_id}/thumb`；同 pair 双方可通过 `DELETE /todo-images/{image_id}` 删除图片，后端删除记录并尽力清理文件。
 - 升级时 `init_db()` 为 `todo_items` 补 `meeting_session_id`、`completed_at`、`completed_by_id`、`journal_event_id`、`scheduled_on`、`start_minute`、`end_minute` 列，并一次性回填：旧数据里双方都评论过的事项记为已完成，旧安排日期落在某次见面内的事项挂到该见面。旧的 `wish` 心愿事项连同它们的照片（记录和文件）、留言和旧表行在每次启动时删除，然后 MySQL / MariaDB 把 `todo_items.category` 修复为 `food/play/stay/prep`。旧的 `todo_candidates`、`todo_schedules`、`todo_restaurants`、`ai_settings` 表和 `users.location_*` 列只作为不可达备份保留，不再读写，也不会自动删除；删除事项时会顺带删掉它在旧表里的行。
 - 高德 MCP、LLM 分类、管理端 AI 配置、常用位置、天气和抽奖已全部移除，后端镜像不再安装 Node.js；`AMAP_MAPS_API_KEY`、`LLM_*` 环境变量不再读取，可以从服务器 `.env` 删掉。
 
-## 习惯页与每日提醒
+## 我们与旧习惯数据
 
-- 登录后新增 `/habits` 页面，底边栏最后一项进入习惯页；原 `/me` 设置页继续存在，通过顶部用户头像进入。
-- 习惯按用户各自管理，双方互相可见：当前用户可新增、编辑颜色/标题、停用自己的习惯，对方习惯只读展示。
-- `/habits` 顶部日期看板采用更高层次的液态玻璃日历容器，支持周视图和月视图，默认周视图并从周一开始；每个格子双方各占一半，每半边按该用户启用习惯数量等分，完成项填充对应颜色；双方当天全部完成时显示低调融合完成态和低干扰庆祝动画。
-- 下方清单是上下排列的全宽液态玻璃折叠板块，桌面和移动端都不做左右两栏；默认展开自己、折叠对方；点击自己的习惯会对当前选中日期完成/取消，支持点击昨天或更早日期补记。新增习惯输入框左侧只有一个颜色按钮，直接新增使用默认玫瑰色，点开后展示调色板、明亮预设色和自定义颜色；习惯颜色只在新增或编辑时选择一次，不在每条任务行重复铺开；完成后的任务行整体切换为鼠尾草绿色并播放完成反馈动画。
-- 后端新增 `/habits/dashboard?start=YYYY-MM-DD&end=YYYY-MM-DD`、`POST /habits/tasks`、`PATCH /habits/tasks/{id}`、`DELETE /habits/tasks/{id}`、`POST /habits/tasks/{id}/toggle`，全部复用 Bearer token 并按当前 pair 隔离。
-- 数据表包括 `habit_tasks`、`habit_checkins` 和 `habit_reminder_runs`；写接口返回前完成数据库提交。
-- FastAPI lifespan 内置轻量习惯提醒任务，每天服务器本地时间 00:01 检查昨天。用户昨天有启用习惯且未全部完成时发送邮件；全部完成、无邮箱、无启用习惯或习惯已停用时不发送。提醒邮件链接到 `/habits?date=YYYY-MM-DD`，可携带 token 免登录补记；扫描在工作线程中执行，不阻塞事件循环；每封邮件实际投递成功后立即提交该用户的 `habit_reminder_runs` 去重记录，临时投递失败不会被误记为已发送，单个用户失败会记录日志并跳过，不会中断扫描，也不会让已发送用户在重试时收到重复邮件。
+- `/us` 为双人角色页，情侣 A 对应噜噜，B 对应撸妹，双方都能浏览，只有本人可以编辑个人资料。WebGL 不可用时回退到 HuaPet 双人原画。
+- 旧 `/habits` 链接跳转到 `/us`，保留历史数据和兼容接口。后端启动时仅调度周期邮件，停止习惯邮件。
 
 ## 包礼物、拆礼物与旧收礼事件
 
@@ -975,4 +975,4 @@ python -m pytest tests -q
 - 礼物未拆开时，收礼人看到的是遮罩视图：`gift_masked=true`，`title` 为空字符串，`description` 为 `null`，没有图片和评论；`/images/{id}/thumb` 与 `/images/{id}/file` 返回 403，评论和上传图片返回 409。送礼人看到完整内容。收礼人收到的评论邮件在礼物拆开前同样不带正文。
 - 启动时 `events` 自动补可空列 `gift_receiver_id`、`gift_wrap_style`、`gift_teaser`、`gift_open_at`、`gift_opened_at`、`gift_feedback`、`gift_responded_at`；MySQL / MariaDB 会把 `events.event_kind` ENUM 修复为包含 `gift`。
 - 启动迁移会把所有旧 `love_receipts` 幂等转换为 `gift_received` 收礼事件并复制媒体；旧心情迁入 `gift_feelings`，旧图片 ID 使用确定性目标路径和唯一映射避免重复。旧 `GET /love-receipts` 与详情仅供历史跳转；旧创建、状态推进和提交回执接口不论参数如何都固定返回 `410 Gone`，不写库也不发邮件。
-- `/timeline`、`/cycle`、`/todo`、`/habits` 顶部 `AppHeader` 右侧提供退出按钮，点击后需二次确认；`/me` 设置页同样保留退出。管理端继续保留独立的管理员退出操作。
+- `/timeline`、`/cycle`、`/todo`、`/us` 顶部 `AppHeader` 右侧提供退出按钮，点击后需二次确认；`/me` 设置页同样保留退出。管理端继续保留独立的管理员退出操作。
