@@ -2,7 +2,7 @@
 
 // 首页手账：一页一件小事，记住上次月份，支持 ?month=YYYY-MM。触屏横滑、桌面滚轮、方向键和按钮按页翻阅。
 // 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
-// 手机横拖跟手露出相邻页，按钮和桌面绕书脊翻动，减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
+// 手机横拖跟手露出相邻页，提交翻页后仍绕书脊翻动；减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -309,22 +309,27 @@ function leafVariants(side: LeafSide, reduced: boolean): Variants {
   if (side === "single") {
     return {
       enter: (dir: Direction) =>
-        dir > 0 ? { rotateY: 0, scale: 0.965, opacity: 0.6, zIndex: 1 } : { rotateY: -98, scale: 1, opacity: 1, zIndex: 3 },
+        dir > 0
+          ? { rotateY: 180, scale: 1, opacity: 1, zIndex: 2 }
+          : { rotateY: -180, scale: 1, opacity: 1, zIndex: 2 },
       center: (dir: Direction) => ({
         rotateY: 0,
         scale: 1,
         opacity: 1,
         zIndex: 2,
-        transition: { duration: FLIP_SINGLE, ease: dir > 0 ? MOTION_EASE : FLIP_LAND, zIndex: ZINDEX_NOW },
+        transition: {
+          rotateY: { delay: FLIP_SINGLE * 0.38, duration: FLIP_SINGLE * 0.62, ease: dir > 0 ? FLIP_LAND : FLIP_LIFT },
+          zIndex: ZINDEX_NOW,
+        },
       }),
       exit: (dir: Direction) =>
         dir > 0
-          ? { rotateY: -98, zIndex: 3, transition: { duration: FLIP_SINGLE, ease: FLIP_LIFT, zIndex: ZINDEX_NOW } }
-          : { scale: 0.965, opacity: 0.55, zIndex: 1, transition: { duration: FLIP_SINGLE, ease: MOTION_EASE, zIndex: ZINDEX_NOW } },
+          ? { rotateY: -180, zIndex: 3, transition: { duration: FLIP_SINGLE, ease: FLIP_LIFT, zIndex: ZINDEX_NOW } }
+          : { rotateY: 180, zIndex: 3, transition: { duration: FLIP_SINGLE, ease: FLIP_LAND, zIndex: ZINDEX_NOW } },
     };
   }
   const turnsAway = side === "right" ? 1 : -1;
-  const edge = side === "right" ? -90 : 90;
+  const edge = side === "right" ? -180 : 180;
   return {
     enter: (dir: Direction) => (dir === turnsAway ? { rotateY: 0, opacity: 1, zIndex: 1 } : { rotateY: edge, opacity: 1, zIndex: 3 }),
     center: (dir: Direction) => ({
@@ -334,7 +339,7 @@ function leafVariants(side: LeafSide, reduced: boolean): Variants {
       transition:
         dir === turnsAway
           ? { duration: 0 }
-          : { rotateY: { delay: FLIP_HALF, duration: FLIP_HALF, ease: FLIP_LAND }, opacity: { duration: 0 }, zIndex: ZINDEX_NOW },
+        : { rotateY: { delay: FLIP_HALF, duration: FLIP_HALF, ease: FLIP_LAND }, opacity: { duration: 0 }, zIndex: ZINDEX_NOW },
     }),
     exit: (dir: Direction) =>
       dir === turnsAway

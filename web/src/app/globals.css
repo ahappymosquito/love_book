@@ -1605,6 +1605,7 @@
   border: 1px solid oklch(var(--lb-paper-edge));
   background-color: oklch(var(--lb-paper));
   color: oklch(var(--lb-ink));
+  transform-style: preserve-3d;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
   box-shadow:

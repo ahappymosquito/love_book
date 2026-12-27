@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Bell } from "lucide-react";
 import { apiRequest } from "@/lib/api";
-import { disablePush, enablePush, preparePush, pushOwner, pushSupported, restorePush } from "@/lib/push";
+import { disablePush, enablePush, preparePush, pushDisabled, pushOwner, pushSupported, restorePush } from "@/lib/push";
 import { useAppStore } from "@/lib/store";
 
 export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) {
@@ -27,7 +27,9 @@ export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) 
         const existing = await prepared.registration.pushManager.getSubscription();
         if (!alive) return;
         setSetup(prepared);
-        setActive(!!existing && pushOwner() === String(userId) && Notification.permission === "granted");
+        // 已获系统授权的设备默认开启。订阅恢复有短暂延迟时，设置页仍保持开启状态。
+        setActive(!pushDisabled(userId) && Notification.permission === "granted" &&
+          (!!existing && pushOwner() === String(userId) || !existing));
       } catch {
         if (alive) setMessage("提醒暂时不可用，请稍后重新打开设置。");
       } finally {
@@ -78,7 +80,7 @@ export function PushSettings({ needsHomeScreen }: { needsHomeScreen: boolean }) 
       {supported && setup && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="btn-primary min-h-11 rounded-xl px-4 text-sm focus-ring"
-            disabled={busy} onClick={() => void change()}>{active ? "关闭本机提醒" : "开启消息提醒"}</button>
+            disabled={busy} aria-pressed={active} onClick={() => void change()}>{active ? "关闭本机提醒" : "开启消息提醒"}</button>
           {active && <button type="button" className="btn-ghost min-h-11 rounded-xl px-3 text-sm focus-ring"
             disabled={busy} onClick={() => void change(true)}>发送测试提醒</button>}
         </div>
