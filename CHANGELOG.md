@@ -4,6 +4,17 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-27
+
+### Fixed
+
+- 手账翻页恢复为绕装订边的 3D 纸页翻折，手机前后翻页和桌面对开翻页都不再以左右平滑位移代替书页转动。
+- 已获得系统通知权限的设备在设置中默认保持本机消息提醒开启，订阅恢复期间不会短暂显示为关闭。
+
+### Operations
+
+- 无数据库结构、媒体存储或生产配置变更。
+
 ## [0.18.0] - 2026-12-19
 
 ### Added
