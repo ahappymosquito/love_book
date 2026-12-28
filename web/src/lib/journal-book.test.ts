@@ -1,6 +1,7 @@
-// 验证手账每件小事独占一页、对开顺序、触屏方向和桌面滚轮惯性。
+// 验证手账按时间逐页排列、单页和对开跨月往返、触屏方向和桌面滚轮惯性。
 import { describe, expect, it } from "vitest";
 import {
+  adjacentBookPage,
   buildBookMonths,
   monthCalendar,
   monthDateRange,
@@ -39,7 +40,7 @@ describe("buildBookMonths", () => {
     expect(months[2].days).toEqual([]);
   });
 
-  it("groups by Shanghai day with the newest day and entry first", () => {
+  it("orders Shanghai dates and entries within each day from early to late", () => {
     const months = buildBookMonths(
       [
         event(1, "2026-11-02T01:00:00Z"),
@@ -49,9 +50,21 @@ describe("buildBookMonths", () => {
       ],
       "2026-11",
     );
-    expect(months[0].days.map((day) => day.dateKey)).toEqual(["2026-11-05", "2026-11-02"]);
-    expect(months[0].days[1].events.map((item) => item.id)).toEqual([4, 1, 2]);
-    expect(months[0].days[1].weekday).toBe("周一");
+    expect(months[0].days.map((day) => day.dateKey)).toEqual(["2026-11-02", "2026-11-05"]);
+    expect(months[0].days[0].events.map((item) => item.id)).toEqual([2, 1, 4]);
+    expect(months[0].days[0].weekday).toBe("周一");
+  });
+
+  it("keeps November and December in chronological order across Shanghai midnight", () => {
+    const months = buildBookMonths([
+      event(8, "2026-12-04T02:00:00Z"),
+      event(5, null, { created_at: "2026-11-30T16:00:00Z" }),
+      event(2, "2026-11-30T15:59:59Z"),
+      event(3, "2026-11-30T16:00:00Z"),
+      event(7, "2026-11-01T04:00:00Z"),
+    ], "2026-12");
+    expect(months.map(month => entrySheets(month.days).map(sheet => sheet.event.id)))
+      .toEqual([[7, 2], [3, 5, 8]]);
   });
 
   it("falls back to created_at and counts meetings, photos and gifts", () => {
@@ -64,6 +77,39 @@ describe("buildBookMonths", () => {
       "2026-10",
     );
     expect(months[0].stats).toEqual({ entries: 3, meetings: 2, photos: 3, gifts: 1 });
+  });
+});
+
+describe("adjacentBookPage", () => {
+  const months = buildBookMonths([
+    event(5, "2026-12-12T01:00:00Z"),
+    event(1, "2026-11-14T01:00:00Z"),
+    event(4, "2026-12-02T01:00:00Z"),
+    event(3, "2026-12-01T01:00:00Z"),
+    event(2, "2026-11-30T01:00:00Z"),
+  ], "2027-01");
+
+  it.each([
+    { spread: false, pages: [[1], [2], [3], [4], [5], []] },
+    { spread: true, pages: [[1], [2], [3], [4, 5], []] },
+  ])("retraces every page across November, December and empty January (spread=$spread)", ({ spread, pages }) => {
+    for (const direction of [1, -1] as const) {
+      let monthIndex = direction === 1 ? 0 : months.length - 1;
+      let page = 0;
+      const expected = direction === 1 ? pages : [...pages].reverse();
+      for (const [i, ids] of expected.entries()) {
+        const sheets = entrySheets(months[monthIndex].days);
+        const { left, right } = spreadSheets(page);
+        const visible = spread ? sheets.slice(left ?? 0, right + 1) : sheets.slice(page, page + 1);
+        expect(visible.map(sheet => sheet.event.id)).toEqual(ids);
+        const target = adjacentBookPage(months, monthIndex, page, spread, direction);
+        expect(target === null).toBe(i === expected.length - 1);
+        if (target) {
+          monthIndex = months.indexOf(target.month);
+          page = sheetPage(target.sheetIndex, spread);
+        }
+      }
+    }
   });
 });
 
@@ -158,9 +204,9 @@ describe("entrySheets", () => {
     const sheets = entrySheets(month.days);
     expect(monthCalendar(month.key)).toHaveLength(6);
     expect(sheets.map(({ event, continued }) => [event.id, continued])).toEqual([
-      [1, false], [2, true], [3, true], [4, false],
+      [4, false], [3, false], [2, true], [1, true],
     ]);
-    expect(sheets.findIndex(({ day }) => day.dateKey === "2026-11-02")).toBe(3);
+    expect(sheets.findIndex(({ day }) => day.dateKey === "2026-11-05")).toBe(1);
     expect(entrySheets([])).toEqual([]);
   });
 

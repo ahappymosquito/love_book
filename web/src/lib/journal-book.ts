@@ -1,5 +1,5 @@
-// 首页手账本的纯函数：按北京时间把事件收成「每月一本」（当月即使空着也有，按时间从旧到新排），月内按天分组且最新的一天在最上；
-// 每件小事独占一张纸，首个对开左页是月历；按输入方向和滚轮惯性判断翻页。
+// 首页手账按北京时间从早到晚排列月份、日期和小事，保留空的当月。
+// 每件小事独占一页，首个对开左页是月历；预览和实际翻页共用跨月定位规则。
 // 另外提供周一开头的月历格、选月网格的可选范围、相邻页查找和整月起止日期（给 /journal 导出用）。
 
 import { shanghaiDateKey, shanghaiMonthKey } from "./dates";
@@ -89,12 +89,12 @@ export function buildBookMonths(events: EventSummary[], currentMonth: string = s
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([key, dayMap]) => {
       const days = [...dayMap.entries()]
-        .sort(([left], [right]) => right.localeCompare(left))
+        .sort(([left], [right]) => left.localeCompare(right))
         .map(([dateKey, dayEvents]) => ({
           dateKey,
           day: Number(dateKey.slice(8, 10)),
           weekday: weekdayLabel(dateKey),
-          events: [...dayEvents].sort((left, right) => eventTime(right) - eventTime(left) || right.id - left.id),
+          events: [...dayEvents].sort((left, right) => eventTime(left) - eventTime(right) || left.id - right.id),
         }));
       const monthEvents = days.flatMap((day) => day.events);
       return {
@@ -169,6 +169,26 @@ export function spreadSheets(spread: number): { left: number | null; right: numb
 
 export function sheetPage(sheetIndex: number, spread: boolean): number {
   return spread ? Math.ceil(sheetIndex / 2) : sheetIndex;
+}
+
+export interface BookPosition {
+  month: BookMonth;
+  sheetIndex: number;
+}
+
+/** page 是当前单页或对开下标。顺翻接下月首页，回翻接上月末页。 */
+export function adjacentBookPage(
+  months: BookMonth[], index: number, page: number, spread: boolean, direction: 1 | -1,
+): BookPosition | null {
+  const month = months[index];
+  const target = page + direction;
+  if (target >= 0 && target <= sheetPage(Math.max(0, month.stats.entries - 1), spread)) {
+    return { month, sheetIndex: spread ? spreadSheets(target).left ?? 0 : target };
+  }
+  const adjacent = neighborIndex(months.length, index, direction);
+  if (adjacent === null) return null;
+  const neighbor = months[adjacent];
+  return { month: neighbor, sheetIndex: direction < 0 ? Math.max(0, neighbor.stats.entries - 1) : 0 };
 }
 
 export type CalendarCell = { dateKey: string; day: number } | null;

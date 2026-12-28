@@ -1,8 +1,8 @@
 "use client";
 
-// 首页手账：一页一件小事，记住上次月份，支持 ?month=YYYY-MM。触屏横滑、桌面滚轮、方向键和按钮按页翻阅。
+// 首页手账按时间从早到晚翻阅，一页一件小事，记住上次月份，支持 ?month=YYYY-MM。
 // 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
-// 手机横拖跟手露出相邻页，提交翻页后仍绕书脊翻动；减弱动效时只淡入淡出。触屏首次成功滑动后不再提示。
+// 手机横拖预览与滚轮、方向键、按钮共用相邻页。顺翻揭起右页，回翻反向落页，减弱动效时只淡入淡出。
 
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +20,7 @@ import { isGiftEvent } from "@/lib/gift-state";
 import { shanghaiDateKey, shanghaiMonthKey } from "@/lib/dates";
 import { cardTilt, paperPatternFor } from "@/lib/gift-scrapbook";
 import {
+  adjacentBookPage,
   buildBookMonths,
   monthCalendar,
   monthDateRange,
@@ -32,7 +33,7 @@ import {
   spreadSheets,
   swipeDirection,
 } from "@/lib/journal-book";
-import type { BookMonth, BookSheet } from "@/lib/journal-book";
+import type { BookMonth, BookPosition, BookSheet } from "@/lib/journal-book";
 import { MOTION_EASE, MOTION_TRANSITIONS } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { EventSummary, MeetingSessionOut } from "@/lib/types";
@@ -72,11 +73,11 @@ export interface JournalBookState {
   counts: ReadonlyMap<string, number>;
   hasPrev: boolean;
   hasNext: boolean;
-  /** 当月小事的下标，切换单页与对开时保留当前小事；-1 表示最后一页（从下个月往回翻时落在这里）。 */
+  /** 当月小事的下标，切换单页与对开时保留当前小事。 */
   page: number;
   goTo: (monthKey: string) => void;
   flip: (direction: Direction) => boolean;
-  turnPage: (direction: Direction, current: number, count: number, spread: boolean) => boolean;
+  turnPage: (direction: Direction, target: BookPosition | null) => boolean;
   showPage: (page: number, current: number) => void;
 }
 
@@ -119,32 +120,23 @@ export function useJournalBook(events: EventSummary[] | null): JournalBookState 
     [index, months],
   );
 
-  const flipMonth = useCallback(
-    (nextDirection: Direction, land: "first" | "last") => {
-      const target = neighborIndex(months.length, index, nextDirection);
-      if (target === null || coolingDown()) return false;
+  const turnPage = useCallback(
+    (nextDirection: Direction, target: BookPosition | null) => {
+      if (!target || coolingDown()) return false;
       setDirection(nextDirection);
-      setActiveKey(months[target].key);
-      setPage(land === "last" ? -1 : 0);
+      setActiveKey(target.month.key);
+      setPage(target.sheetIndex);
       return true;
     },
-    [coolingDown, index, months],
+    [coolingDown],
   );
 
-  const flip = useCallback((nextDirection: Direction) => flipMonth(nextDirection, "first"), [flipMonth]);
-
-  const turnPage = useCallback(
-    (nextDirection: Direction, current: number, count: number, spread: boolean) => {
-      const target = current + nextDirection;
-      if (target >= 0 && target < count) {
-        if (coolingDown()) return false;
-        setDirection(nextDirection);
-        setPage(spread ? spreadSheets(target).left ?? 0 : target);
-        return true;
-      }
-      return flipMonth(nextDirection, nextDirection < 0 ? "last" : "first");
+  const flip = useCallback(
+    (dir: Direction) => {
+      const target = neighborIndex(months.length, index, dir);
+      return target !== null && turnPage(dir, { month: months[target], sheetIndex: 0 });
     },
-    [coolingDown, flipMonth],
+    [index, months, turnPage],
   );
 
   const showPage = useCallback((target: number, current: number) => {
@@ -306,30 +298,12 @@ function leafVariants(side: LeafSide, reduced: boolean): Variants {
       exit: { opacity: 0, zIndex: 1, transition: { ...MOTION_TRANSITIONS.fast, zIndex: ZINDEX_NOW } },
     };
   }
-  if (side === "single") {
-    return {
-      enter: (dir: Direction) =>
-        dir > 0
-          ? { rotateY: 180, scale: 1, opacity: 1, zIndex: 2 }
-          : { rotateY: -180, scale: 1, opacity: 1, zIndex: 2 },
-      center: (dir: Direction) => ({
-        rotateY: 0,
-        scale: 1,
-        opacity: 1,
-        zIndex: 2,
-        transition: {
-          rotateY: { delay: FLIP_SINGLE * 0.38, duration: FLIP_SINGLE * 0.62, ease: dir > 0 ? FLIP_LAND : FLIP_LIFT },
-          zIndex: ZINDEX_NOW,
-        },
-      }),
-      exit: (dir: Direction) =>
-        dir > 0
-          ? { rotateY: -180, zIndex: 3, transition: { duration: FLIP_SINGLE, ease: FLIP_LIFT, zIndex: ZINDEX_NOW } }
-          : { rotateY: 180, zIndex: 3, transition: { duration: FLIP_SINGLE, ease: FLIP_LAND, zIndex: ZINDEX_NOW } },
-    };
-  }
-  const turnsAway = side === "right" ? 1 : -1;
-  const edge = side === "right" ? -180 : 180;
+  // 单页相当于右页。纸面立到书脊时交给另一面，底下的页保持平放。
+  const single = side === "single";
+  const turnsAway = side === "left" ? -1 : 1;
+  const edge = side === "left" ? 90 : -90;
+  const duration = single ? FLIP_SINGLE : FLIP_HALF;
+  const delay = single ? 0 : FLIP_HALF;
   return {
     enter: (dir: Direction) => (dir === turnsAway ? { rotateY: 0, opacity: 1, zIndex: 1 } : { rotateY: edge, opacity: 1, zIndex: 3 }),
     center: (dir: Direction) => ({
@@ -339,12 +313,12 @@ function leafVariants(side: LeafSide, reduced: boolean): Variants {
       transition:
         dir === turnsAway
           ? { duration: 0 }
-        : { rotateY: { delay: FLIP_HALF, duration: FLIP_HALF, ease: FLIP_LAND }, opacity: { duration: 0 }, zIndex: ZINDEX_NOW },
+          : { rotateY: { delay, duration, ease: FLIP_LAND }, opacity: { duration: 0 }, zIndex: ZINDEX_NOW },
     }),
     exit: (dir: Direction) =>
       dir === turnsAway
-        ? { rotateY: edge, zIndex: 3, transition: { rotateY: { duration: FLIP_HALF, ease: FLIP_LIFT }, zIndex: ZINDEX_NOW } }
-        : { opacity: 0, zIndex: 1, transition: { opacity: { delay: FLIP_HALF * 2, duration: 0.01 }, zIndex: ZINDEX_NOW } },
+        ? { rotateY: edge, zIndex: 3, transition: { rotateY: { duration, ease: FLIP_LIFT }, zIndex: ZINDEX_NOW } }
+        : { opacity: 0, zIndex: 1, transition: { opacity: { delay: delay + duration, duration: 0.01 }, zIndex: ZINDEX_NOW } },
   };
 }
 
@@ -459,10 +433,12 @@ export function JournalBook({
 
   const sheets = useMemo(() => entrySheets(month.days), [month.days]);
   const lastSheet = Math.max(0, sheets.length - 1);
-  const current = book.page < 0 ? lastSheet : Math.min(book.page, lastSheet);
+  const current = Math.min(book.page, lastSheet);
   const page = sheetPage(current, spread);
   const pageCount = spread ? spreadCount(sheets.length) : lastSheet + 1;
-  const turn = useCallback((dir: Direction) => book.turnPage(dir, page, pageCount, spread), [book, page, pageCount, spread]);
+  const prev = adjacentBookPage(months, index, page, spread, -1);
+  const next = adjacentBookPage(months, index, page, spread, 1);
+  const turn = useCallback((dir: Direction) => book.turnPage(dir, dir === 1 ? next : prev), [book, next, prev]);
 
   useEffect(() => {
     function onWheel(event: WheelEvent) {
@@ -504,8 +480,8 @@ export function JournalBook({
     return () => window.clearTimeout(timer);
   }, [flashKey]);
 
-  const canTurnPrev = page > 0 || book.hasPrev;
-  const canTurnNext = page < pageCount - 1 || book.hasNext;
+  const canTurnPrev = prev !== null;
+  const canTurnNext = next !== null;
   const leafKey = `${month.key}:${page}`;
 
   // Keep the incoming sheet mounted. Reset the track before paint, in the same commit as the page change.
@@ -592,8 +568,8 @@ export function JournalBook({
     [book, current, page, reducedMotion, sheets, spread],
   );
 
-  const prevMonth = book.hasPrev ? months[index - 1] : null;
-  const nextMonth = book.hasNext ? months[index + 1] : null;
+  const prevMonth = prev?.month;
+  const nextMonth = next?.month;
   const entriesProps = { month, onChanged, onCreate, isCurrent: month.key === book.currentMonth };
   const pair = spreadSheets(page);
   const totalPages = lastSheet + (spread ? 2 : 1);
@@ -601,16 +577,10 @@ export function JournalBook({
   const pageLabel = spread && firstPage < totalPages ? `${firstPage}–${firstPage + 1}` : String(firstPage);
 
   function singleLeaf(offset: Direction | 0) {
-    let targetMonth = month;
-    let targetSheets = sheets;
-    let position = page + offset;
-    if (position < 0 || position >= pageCount) {
-      const adjacent = offset < 0 ? prevMonth : nextMonth;
-      if (!adjacent) return null;
-      targetMonth = adjacent;
-      targetSheets = entrySheets(adjacent.days);
-      position = offset < 0 ? Math.max(0, targetSheets.length - 1) : 0;
-    }
+    const target = offset === 0 ? { month, sheetIndex: current } : offset < 0 ? prev : next;
+    if (!target) return null;
+    const { month: targetMonth, sheetIndex: position } = target;
+    const targetSheets = targetMonth === month ? sheets : entrySheets(targetMonth.days);
     return (
       <BookLeaf key={`${targetMonth.key}:${position}`} side="single" direction={direction}
         pattern={paperPatternFor(targetMonth.key)} tracking={preview !== null} offset={offset}>
