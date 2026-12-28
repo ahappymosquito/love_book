@@ -4,6 +4,18 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-28
+
+### Fixed
+
+- 从小事或礼物详情返回时继续读刚才的书页。重新进入手账时，仍默认打开最新一条记录。
+- 手机翻页时纸张随手指绕装订边翻起，松手后从当前角度翻完或落回原位。系统减弱动效时保留淡入淡出。
+- “我们”页的噜噜换成正面画像，保留撸妹原画和两人的档案入口。
+
+### Operations
+
+- 无数据库结构、媒体存储或生产配置变更。
+
 ## [0.20.0] - 2026-12-28
 
 ### Changed

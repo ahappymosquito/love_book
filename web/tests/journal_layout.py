@@ -1,4 +1,4 @@
-"""验证默认打开最新记录、逐页排版、月历跳转、桌面滚轮、手机跟手位移、回弹与跨月翻页。"""
+"""验证手账详情回页、逐页排版、月历跳转、滚轮、手机绕书脊翻折与跨月翻页，以及双人档案选图。"""
 
 import json
 from urllib.parse import urlsplit
@@ -31,7 +31,7 @@ EVENTS = [
 def mock(route):
     url = route.request.url
     path = urlsplit(url).path.removeprefix("/api")
-    if url.startswith(BASE + "/") and (path == "/timeline" or path.startswith("/_next/")):
+    if url.startswith(BASE + "/") and (path == "/us" or path.startswith(("/timeline", "/_next/", "/pets/"))):
         return route.continue_()
     data = {
         "/auth/me": {
@@ -41,7 +41,9 @@ def mock(route):
             "love_started_on": "2025-11-01",
         },
         "/events": [*EVENTS, {**EVENTS[0], "id": 7, "created_at": "2026-10-31T09:00:00Z"}],
+        "/events/3": {**EVENTS[2], "contents": {"comments": [], "images": [], "submission_state": {"unlocked": True}}},
         "/meeting-sessions": [],
+        "/together/cards": {"mine": {}, "partner": {}, "lulu_user_id": 1},
         "/auth/anniversary": {"message": "一起走过秋天。", "days_together": 365},
         "/quotes/sample": {"items": [LONG_QUOTE]},
         "/cycles/dashboard": {"logs": [], "stats": {}},
@@ -149,19 +151,25 @@ def check_touch_track(page):
             "type": "touch" + kind,
             "touchPoints": [] if x is None else [{"x": x, "y": y + dy}],
         })
-        page.wait_for_timeout(70 if x is not None else 360)
+        page.wait_for_timeout(70 if x is not None else 500)
 
     def drag(distance, expected_neighbor):
         start = 310 if distance < 0 else 76
         touch("Start", start)
         touch("Move", start + distance // 2)
         touch("Move", start + distance)
-        current = leaf.bounding_box()
-        assert abs(current["x"] - origin["x"] - distance) < 2, (distance, current, origin)
         neighbor = page.locator(".journal-leaf-single[aria-hidden=true]")
         assert neighbor.locator(f'a[href="/timeline/{expected_neighbor}"]').count() >= 1
-        expected_x = current["x"] + current["width"] * (1 if distance < 0 else -1)
-        assert abs(neighbor.bounding_box()["x"] - expected_x) < 2
+        turning, flat = (leaf, neighbor) if distance < 0 else (neighbor, leaf)
+        assert abs(flat.bounding_box()["x"] - origin["x"]) < 2
+        assert abs(flat.bounding_box()["width"] - origin["width"]) < 2
+        assert abs(turning.bounding_box()["x"] - origin["x"]) < 2
+        assert turning.evaluate("""el => {
+            const style = getComputedStyle(el);
+            const matrix = new DOMMatrix(style.transform);
+            return !matrix.is2D && Math.abs(matrix.m13) > 0.01 && Math.abs(matrix.m41) < 1 &&
+                   style.transformOrigin.startsWith('0px') && Number(style.zIndex) > 1;
+        }""")
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
     def settled(event_id):
@@ -236,6 +244,24 @@ def check_wheel(page):
     assert inspect_sheet(page)["entries"] == [1]
 
 
+def check_return(page, entries):
+    """点击同一条小事，分别测试浏览器后退和顶栏返回。"""
+    for browser_back in (True, False):
+        page.locator('.book-day a[href="/timeline/3"]').click()
+        page.wait_for_url("**/timeline/3", timeout=6000)
+        back = page.get_by_role("link", name="返回", exact=True)
+        back.wait_for()
+        if browser_back:
+            page.go_back(wait_until="domcontentloaded", timeout=8000)
+        else:
+            back.click()
+        page.locator(".journal-pager").wait_for()
+        page.wait_for_timeout(350)
+        state = inspect_sheet(page)
+        assert state["entries"] == entries, (browser_back, state)
+    print(page.viewport_size, "browser back and detail header return OK", flush=True)
+
+
 def check(page):
     page.set_default_timeout(4000)
     page.route("**/*", mock)
@@ -273,13 +299,20 @@ def check(page):
         assert state["overflow"] == [0, 0] and not state["covered"] and not state["clipped"], state
         assert state["entries"] == entries, state
         check_reading_space(page)
+        if 3 in entries and width in (407, 430, 1440):
+            check_return(page, entries)
         if index:
             assert page.locator(".book-calendar").count() == 0
         assert page.locator("article.journal-leaf").evaluate_all(
             'leaves => leaves.every(leaf => leaf.querySelectorAll(".book-day .scrapbook-entry").length <= 1)'
         )
+    # 顶栏返回后地址为 /timeline，重新载入应打开最新记录；月历测试需明确指定月份。
     page.reload(wait_until="domcontentloaded", timeout=10000)
     pager.wait_for()
+    if width in (407, 430, 1440):
+        assert inspect_sheet(page)["entries"] == [6]
+        page.goto(BASE + "/timeline?month=2026-11", wait_until="domcontentloaded", timeout=10000)
+        pager.wait_for()
     page.wait_for_timeout(300)
     trigger = page.get_by_role("button", name="月历", exact=True)
     if trigger.is_visible():
@@ -294,12 +327,23 @@ def check(page):
         assert inspect_sheet(page)["entries"] == [6]
         assert "第 6 / 6 页" in pager.inner_text()
     print(viewport, len(expected), "turn positions OK", flush=True)
+    if width in (407, 430, 1440):
+        page.goto(BASE + "/us", wait_until="domcontentloaded", timeout=10000)
+        for pet, asset, name in [("lulu", "lulu-front.png", "甲"), ("lumei", "huapet-pair.png", "乙")]:
+            button = page.locator(f'[data-pet="{pet}"]')
+            button.click()
+            page.locator("#companion-name").filter(has_text=name).wait_for()
+            portrait = button.locator(f'img[src="/pets/{asset}"]')
+            assert portrait.evaluate("el => el.complete && el.naturalWidth > 0")
+            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        print(viewport, "portraits and profile switching OK", flush=True)
 
 
 if __name__ == "__main__":
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, timeout=8000)
         for width, height in SIZES:
+            print("checking", width, height, flush=True)
             page = browser.new_page(
                 viewport={"width": width, "height": height},
                 device_scale_factor=3 if width < 500 else 1,

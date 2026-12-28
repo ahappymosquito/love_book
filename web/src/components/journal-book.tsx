@@ -1,11 +1,11 @@
 "use client";
 
-// 首页手账默认打开最新记录，支持 ?month=YYYY-MM 直达，翻阅仍按从早到晚一页一件小事。
+// 手账默认打开最新记录，详情返回时恢复原页，支持 ?month=YYYY-MM 直达。
 // 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
-// 手机横拖预览与滚轮、方向键、按钮共用相邻页。顺翻揭起右页，回翻反向落页，减弱动效时只淡入淡出。
+// 手机触屏绕书脊跟手翻页，松手后从当前角度落页或复原。滚轮、方向键、按钮共用相邻页，减弱动效时只淡入淡出。
 
 import Link from "next/link";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
 import type { PanInfo, Variants } from "framer-motion";
@@ -15,6 +15,8 @@ import { PolaroidFrame } from "@/components/scrapbook-decor";
 import { TimelineEntry } from "@/components/timeline-entry";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { EventImagePreview } from "@/components/event-image-preview";
+import { BookReturnContext } from "@/lib/book-return";
+import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/cn";
 import { isGiftEvent } from "@/lib/gift-state";
 import { shanghaiDateKey, shanghaiMonthKey } from "@/lib/dates";
@@ -27,6 +29,7 @@ import {
   neighborIndex,
   createWheelTurn,
   entrySheets,
+  pageFold,
   resolveBookPosition,
   wheelDistance,
   sheetPage,
@@ -68,15 +71,23 @@ export interface JournalBookState {
 }
 
 export function useJournalBook(events: EventSummary[] | null): JournalBookState {
+  const bookmark = useContext(BookReturnContext);
+  const owner = useAppStore(state => state.me?.user.id);
+  const [saved] = useState(() => bookmark?.current?.owner === owner ? bookmark?.current : null);
+  useEffect(() => {
+    if (bookmark && bookmark.current === saved) bookmark.current = null;
+  }, [bookmark, saved]);
   const currentMonth = useMemo(() => shanghaiMonthKey(), []);
   const months = useMemo(() => buildBookMonths(events ?? [], currentMonth), [events, currentMonth]);
   const [activeKey, setActiveKey] = useState(() =>
-    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("month"),
+    saved?.month ?? (typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("month")),
   );
-  const [selectedPage, setPage] = useState(0);
+  const [selectedPage, setPage] = useState<number | null>(null);
   const [direction, setDirection] = useState<Direction>(1);
   const lastFlipAt = useRef(0);
-  const { index, page } = resolveBookPosition(months, activeKey, selectedPage);
+  const { index, page } = useMemo(() => resolveBookPosition(
+    months, activeKey, selectedPage ?? saved?.page ?? 0, selectedPage === null ? saved?.eventId : undefined,
+  ), [months, activeKey, selectedPage, saved]);
   const month = months[index];
 
   const coolingDown = useCallback(() => {
@@ -353,7 +364,7 @@ function BookLeaf({
       inert={offset !== 0}
       aria-hidden={offset !== 0 || undefined}
       className={cn("journal-leaf", `journal-leaf-${side}`, `scrapbook-paper-${pattern}`)}
-      style={{ left: offset ? `${offset * 100}%` : undefined, transformOrigin: side === "left" ? "right center" : "left center" }}
+      style={{ transformOrigin: side === "left" ? "right center" : "left center" }}
     >
       {children}
       <motion.span custom={direction} variants={shade} className={cn("journal-leaf-shade", `journal-leaf-shade-${side}`)} aria-hidden="true" />
@@ -395,14 +406,16 @@ export function JournalBook({
 }) {
   const reducedMotion = useReducedMotion() ?? false;
   const spread = useMediaQuery("(min-width: 1024px)");
+  const bookmark = useContext(BookReturnContext);
+  const owner = useAppStore(state => state.me?.user.id);
   const { month, direction, index, months } = book;
   const stageRef = useRef<HTMLDivElement | null>(null);
   const finePointer = useMediaQuery("(any-pointer: fine)");
   const trackRef = useRef<HTMLDivElement>(null);
-  const settling = useRef<Animation | null>(null);
+  const settling = useRef<{ stop: () => void } | null>(null);
   const [preview, setPreview] = useState<Direction | null>(null);
   const shift = useMotionValue(0);
-  const panRef = useRef<{ width: number; x: number } | null>(null);
+  const panRef = useRef<{ width: number; direction: Direction | null; progress: number } | null>(null);
   const suppressClickRef = useRef(false);
   const wheelTurn = useMemo(createWheelTurn, []);
   const [showHint, dismissHint] = useSwipeHint();
@@ -463,23 +476,32 @@ export function JournalBook({
   const canTurnNext = next !== null;
   const leafKey = `${month.key}:${page}`;
 
-  // Keep the incoming sheet mounted. Reset the track before paint, in the same commit as the page change.
-  const resetTrack = useCallback(() => {
-    settling.current?.cancel();
+  const resetFold = useCallback(() => {
+    settling.current?.stop();
     settling.current = null;
-    if (trackRef.current) trackRef.current.style.transform = "";
+    shift.stop();
+    shift.set(0);
     panRef.current = null;
-  }, []);
+  }, [shift]);
 
   useLayoutEffect(() => {
     setPreview(null);
-    return resetTrack;
-  }, [leafKey, spread, resetTrack]);
+    return resetFold;
+  }, [leafKey, spread, reducedMotion, resetFold]);
+
+  function paintFold(dir: Direction, progress: number) {
+    const style = trackRef.current?.style;
+    if (!style) return;
+    const { degrees, shade } = pageFold(dir, progress);
+    style.setProperty("--lb-book-fold-angle", `${degrees}deg`);
+    style.setProperty("--lb-book-fold-shade", String(shade));
+  }
 
   function handlePanStart(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     if (settling.current || !("pointerType" in event) || event.pointerType !== "touch") return;
     if (Math.abs(info.offset.x) <= Math.abs(info.offset.y)) return;
-    panRef.current = { width: trackRef.current?.offsetWidth ?? 360, x: 0 };
+    shift.stop();
+    panRef.current = { width: trackRef.current?.offsetWidth || 360, direction: null, progress: 0 };
   }
 
   function handlePan(_event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
@@ -487,16 +509,15 @@ export function JournalBook({
     if (!pan) return;
     const { x, y } = info.offset;
     if (Math.abs(x) > 8) suppressClickRef.current = true;
-    const canTurn = x < 0 ? canTurnNext : canTurnPrev;
     if (reducedMotion) return;
-    if (spread) {
-      shift.set(Math.max(-48, Math.min(48, x * (canTurn ? 0.25 : 0.055))));
-      return;
-    }
     const distance = Math.abs(x) > Math.abs(y) ? x : 0;
-    pan.x = canTurn ? Math.max(-pan.width, Math.min(pan.width, distance)) : 40 * Math.tanh(distance / 180);
-    setPreview(canTurn && distance ? (x < 0 ? 1 : -1) : null);
-    if (trackRef.current) trackRef.current.style.transform = `translate3d(${pan.x}px,0,0)`;
+    const canTurn = distance < 0 ? canTurnNext : canTurnPrev;
+    shift.set(canTurn ? 0 : 40 * Math.tanh(distance / 180));
+    if (spread) return;
+    pan.direction = canTurn && distance ? (distance < 0 ? 1 : -1) : null;
+    pan.progress = Math.min(1, Math.abs(distance) / pan.width);
+    if (pan.direction) paintFold(pan.direction, pan.progress);
+    setPreview(pan.direction);
   }
 
   function handlePanEnd(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
@@ -504,36 +525,41 @@ export function JournalBook({
     panRef.current = null;
     if (!pan) return;
     const dir = event.type.endsWith("cancel") ? null : swipeDirection(info.offset.x, info.offset.y, info.velocity.x);
-    const track = trackRef.current;
-    if (!track || reducedMotion || spread) {
-      if (spread) void animate(shift, 0, { type: "spring", stiffness: 340, damping: 32 });
+    if (shift.get()) void animate(shift, 0, { type: "spring", stiffness: 340, damping: 32 });
+    if (reducedMotion || spread) {
       if (dir && turn(dir)) dismissHint();
       return;
     }
-    const commit = dir && (dir === 1 ? canTurnNext : canTurnPrev) && pan.x * dir < 0 ? dir : null;
-    const target = commit ? -commit * pan.width : 0;
-    const remaining = Math.abs(target - pan.x);
-    const animation = track.animate([
-      { transform: `translate3d(${pan.x}px,0,0)` },
-      { transform: `translate3d(${target}px,0,0)` },
-    ], {
-      duration: Math.min(210, remaining / Math.max(1.35, Math.abs(info.velocity.x) / 1000)),
-      easing: "cubic-bezier(.2,.7,.3,1)", fill: "forwards",
+    const folding = pan.direction;
+    if (!folding) return;
+    const commit = dir === folding;
+    const remaining = commit ? 1 - pan.progress : pan.progress;
+    settling.current = animate(pan.progress, commit ? 1 : 0, {
+      duration: 0.14 + remaining * 0.28,
+      ease: [0.22, 0.72, 0.28, 1],
+      onUpdate: progress => paintFold(folding, progress),
+      onComplete: () => {
+        settling.current = null;
+        if (commit && turn(folding)) dismissHint();
+        setPreview(null);
+      },
     });
-    settling.current = animation;
-    animation.onfinish = () => {
-      if (settling.current !== animation) return;
-      setPreview(null);
-      if (commit && turn(commit)) dismissHint();
-      else resetTrack();
-    };
   }
 
   function handleClickCapture(event: ReactMouseEvent) {
-    if (!suppressClickRef.current) return;
-    suppressClickRef.current = false;
-    event.preventDefault();
-    event.stopPropagation();
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!bookmark || !owner || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+    const detail = link?.pathname.match(/^\/timeline\/(\d+)$/);
+    if (!link || !detail || link.target === "_blank") return;
+    // 月份概览里的照片也能进入详情，返回时仍显示概览。
+    const eventId = link.closest(".book-day") ? Number(detail[1]) : undefined;
+    bookmark.current = { owner, month: month.key, page: current, eventId };
   }
 
   const jumpToDay = useCallback(
@@ -611,7 +637,7 @@ export function JournalBook({
               </div>
             </div>
           ) : (
-            <div ref={trackRef} className="journal-book-column journal-book-column-single">
+            <div ref={trackRef} className="journal-book-column journal-book-column-single" data-fold={preview ?? undefined}>
               <AnimatePresence initial={false} custom={direction}>
                 {singleLeaf(0)}
                 {preview && singleLeaf(preview)}

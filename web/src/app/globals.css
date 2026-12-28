@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   字体使用本地可变字体和系统回退。手机手账抑制纵向回弹，横向跟手预览相邻页。每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
+   字体使用本地可变字体和系统回退。手机手账抑制纵向回弹，纸页绕固定书脊跟手翻动。每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
 
 @tailwind base;
 @tailwind components;
@@ -1574,7 +1574,28 @@
   perspective-origin: 50% 18rem;
 }
 
-.journal-book-column-single { perspective: 1700px; }
+.journal-book-column-single {
+  perspective: 1500px;
+  perspective-origin: left center;
+}
+
+/* 拖动期间两页叠放，仅翻动的一页覆盖 Motion 的内联静止姿态，落页即交还控制。 */
+.journal-book-column-single[data-fold] > .journal-leaf {
+  transform: none !important;
+  z-index: 1 !important;
+}
+
+.journal-book-column-single[data-fold="1"] > .journal-leaf:not([aria-hidden]),
+.journal-book-column-single[data-fold="-1"] > .journal-leaf[aria-hidden="true"] {
+  transform: rotateY(var(--lb-book-fold-angle)) !important;
+  z-index: 3 !important;
+  box-shadow: 7px 0 20px -6px oklch(var(--lb-ink) / .28);
+}
+
+.journal-book-column-single[data-fold="1"] > .journal-leaf:not([aria-hidden]) > .journal-leaf-shade,
+.journal-book-column-single[data-fold="-1"] > .journal-leaf[aria-hidden="true"] > .journal-leaf-shade {
+  opacity: var(--lb-book-fold-shade) !important;
+}
 
 .journal-book-column > * {
   grid-area: 1 / 1;

@@ -1,6 +1,6 @@
 "use client";
 
-// Show the original HuaPet pair PNG unchanged. Each character and its name select the corresponding profile.
+// Pair Lulu's front-facing portrait with Lumei's original artwork. Each character and name selects a profile.
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { CakeSlice, Flower, Heart, NotebookPen, Pencil, Smile, Sparkle, Utensils } from "lucide-react";
@@ -46,7 +46,8 @@ function PortraitPicker({ selected, select, days }: {
           controls.current[next]?.focus();
         }}>
         <span className={styles.figure} aria-hidden>
-          <Image src="/pets/huapet-pair.png" alt="" fill priority unoptimized draggable={false} />
+          <Image src={id === "lulu" ? "/pets/lulu-front.png" : "/pets/huapet-pair.png"}
+            alt="" fill priority unoptimized draggable={false} />
         </span>
         <span className={cn(styles.name, "scrapbook-hand")}>
           {id === selected && <Heart aria-hidden size={15} fill="currentColor" />}

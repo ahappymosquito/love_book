@@ -1,4 +1,4 @@
-// 验证手账默认定位最新记录、按时间逐页排列、单页和对开跨月往返、触屏方向和桌面滚轮惯性。
+// 验证手账默认定位、详情回页、按时间逐页排列、跨月往返、触屏翻折角度和桌面滚轮惯性。
 import { describe, expect, it } from "vitest";
 import {
   adjacentBookPage,
@@ -9,6 +9,7 @@ import {
   neighborIndex,
   createWheelTurn,
   entrySheets,
+  pageFold,
   resolveBookPosition,
   wheelDistance,
   sheetPage,
@@ -114,6 +115,33 @@ describe("resolveBookPosition", () => {
     const { page } = resolveBookPosition(months, null, 0);
     expect(page).toBe(1);
     expect(spreadSheets(sheetPage(page, true)).left).toBe(page);
+  });
+
+  it("returns to the clicked entry even after earlier entries are added or it moves across months", () => {
+    const before = buildBookMonths(events, "2026-12");
+    expect(resolveBookPosition(before, "2026-12", 1, 2)).toEqual({ index: 1, page: 1 });
+    const after = buildBookMonths([...events, event(9, "2026-12-15T01:00:00Z")], "2026-12");
+    expect(resolveBookPosition(after, "2026-12", 1, 2)).toEqual({ index: 1, page: 2 });
+    expect(resolveBookPosition(after, "2026-11", 0, 2)).toEqual({ index: 1, page: 2 });
+    expect(resolveBookPosition(after, "2026-12", 0)).toEqual({ index: 1, page: 0 });
+    expect(resolveBookPosition(after, null, 0)).toEqual({ index: 1, page: 3 });
+  });
+
+  it("clamps the old page after deletion without jumping to a newer month", () => {
+    const months = buildBookMonths(events, "2026-12");
+    expect(resolveBookPosition(months, "2026-11", 1, 99)).toEqual({ index: 0, page: 0 });
+  });
+});
+
+describe("pageFold", () => {
+  it("turns the sheet from flat to upright with the reverse path on return", () => {
+    expect(pageFold(1, 0).degrees).toBeCloseTo(0);
+    expect(pageFold(1, 0.5).degrees).toBeCloseTo(-60);
+    expect(pageFold(1, 1).degrees).toBeCloseTo(-90);
+    for (const p of [0, 0.25, 0.5, 0.75, 1]) {
+      expect(pageFold(-1, 1 - p)).toEqual(pageFold(1, p));
+    }
+    expect(pageFold(1, 0.85).shade).toBeGreaterThan(pageFold(1, 0.15).shade);
   });
 });
 

@@ -1,4 +1,4 @@
-/* Frame each character from HuaPet's original pair.png and highlight the selected profile on the picnic blanket. */
+/* Align Lulu's single portrait with Lumei's half of the original pair and highlight the selected profile. */
 .layout {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -77,15 +77,16 @@
   transition: transform var(--lb-motion-layout) var(--lb-ease-out);
 }
 
-/* In the original 1774 × 887 artwork the full silhouettes center at x=531 and x=1222.
-   Position each 674px window within the remaining 1100px of horizontal space. */
 .figure img {
-  object-fit: cover;
-  object-position: 17.6% center;
+  object-fit: contain;
   user-select: none;
 }
 
-.choice[data-pet="lumei"] .figure img { object-position: 80.5% center; }
+/* Center the 674px window at x=1222 in the original 1774 × 887 pair. */
+.choice[data-pet="lumei"] .figure img {
+  object-fit: cover;
+  object-position: 80.5% center;
+}
 
 .choice::before {
   content: "";
