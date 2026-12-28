@@ -1,4 +1,4 @@
-"""验证一页一事、正文利用剩余页高、图文与页脚不重叠、月历跳转、桌面滚轮、手机跟手位移、回弹与跨月翻页。"""
+"""验证默认打开最新记录、逐页排版、月历跳转、桌面滚轮、手机跟手位移、回弹与跨月翻页。"""
 
 import json
 from urllib.parse import urlsplit
@@ -15,7 +15,7 @@ EVENTS = [
         "creator_id": 1,
         "title": "周末的散步" * (8 if i == 2 else 1),
         "description": "走到路灯亮起来。" * {2: 18, 3: 200}.get(i, 1) if i < 5 else None,
-        "created_at": f"2026-11-{30 - i // 3:02}T{12 - i:02}:00:00Z",
+        "created_at": f"2026-11-{28 + i // 3:02}T{i:02}:00:00Z",
         "event_kind": "offline_meeting" if i == 2 else "memory",
         "visibility_mode": "public",
         "meeting_session_id": 1 if i == 2 else None,
@@ -240,8 +240,12 @@ def check(page):
     page.set_default_timeout(4000)
     page.route("**/*", mock)
     page.add_init_script("localStorage.setItem('pair-events-token','mock')")
-    page.goto(BASE + "/timeline?month=2026-11", wait_until="domcontentloaded", timeout=20000)
+    page.goto(BASE + "/timeline", wait_until="domcontentloaded", timeout=20000)
     pager = page.locator(".journal-pager")
+    pager.wait_for()
+    page.wait_for_timeout(300)
+    assert inspect_sheet(page)["entries"] == [6]
+    page.goto(BASE + "/timeline?month=2026-11", wait_until="domcontentloaded", timeout=20000)
     pager.wait_for()
     page.evaluate("document.fonts.ready")
     page.wait_for_timeout(300)
@@ -280,7 +284,7 @@ def check(page):
     trigger = page.get_by_role("button", name="月历", exact=True)
     if trigger.is_visible():
         trigger.click()
-    page.get_by_role("button", name="11 月 28 日", exact=False).click()
+    page.get_by_role("button", name="11 月 30 日", exact=False).click()
     page.wait_for_timeout(300)
     last = inspect_sheet(page)
     assert last["entries"] == [6] and not last["clipped"], last

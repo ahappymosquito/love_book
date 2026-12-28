@@ -1,4 +1,4 @@
-// 首页手账按北京时间从早到晚排列月份、日期和小事，保留空的当月。
+// 首页手账按北京时间从早到晚排列月份、日期和小事，默认打开最新记录，保留空的当月。
 // 每件小事独占一页，首个对开左页是月历；预览和实际翻页共用跨月定位规则。
 // 另外提供周一开头的月历格、选月网格的可选范围、相邻页查找和整月起止日期（给 /journal 导出用）。
 
@@ -174,6 +174,19 @@ export function sheetPage(sheetIndex: number, spread: boolean): number {
 export interface BookPosition {
   month: BookMonth;
   sheetIndex: number;
+}
+
+/** 手动翻阅和月份直达优先。没有指定位置时跳过空月，整本空白才打开当月首页。 */
+export function resolveBookPosition(months: BookMonth[], monthKey: string | null, sheetIndex: number) {
+  const requested = months.findIndex(month => month.key === monthKey);
+  if (requested >= 0) {
+    return { index: requested, page: Math.min(sheetIndex, Math.max(0, months[requested].stats.entries - 1)) };
+  }
+  for (let index = months.length - 1; index >= 0; index--) {
+    const count = months[index].stats.entries;
+    if (count) return { index, page: count - 1 };
+  }
+  return { index: 0, page: 0 };
 }
 
 /** page 是当前单页或对开下标。顺翻接下月首页，回翻接上月末页。 */

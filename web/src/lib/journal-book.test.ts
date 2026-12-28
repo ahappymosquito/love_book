@@ -1,4 +1,4 @@
-// 验证手账按时间逐页排列、单页和对开跨月往返、触屏方向和桌面滚轮惯性。
+// 验证手账默认定位最新记录、按时间逐页排列、单页和对开跨月往返、触屏方向和桌面滚轮惯性。
 import { describe, expect, it } from "vitest";
 import {
   adjacentBookPage,
@@ -9,6 +9,7 @@ import {
   neighborIndex,
   createWheelTurn,
   entrySheets,
+  resolveBookPosition,
   wheelDistance,
   sheetPage,
   shiftMonthKey,
@@ -77,6 +78,42 @@ describe("buildBookMonths", () => {
       "2026-10",
     );
     expect(months[0].stats).toEqual({ entries: 3, meetings: 2, photos: 3, gifts: 1 });
+  });
+});
+
+describe("resolveBookPosition", () => {
+  const events = [
+    event(3, "2026-12-27T12:00:00Z"),
+    event(1, "2026-12-01T04:00:00Z"),
+    event(4, "2026-11-30T04:00:00Z"),
+    event(2, "2026-12-27T08:00:00Z"),
+  ];
+
+  it("opens the latest entry when data arrives without reversing page turns", () => {
+    expect(resolveBookPosition(buildBookMonths([], "2026-12"), null, 0)).toEqual({ index: 0, page: 0 });
+    const months = buildBookMonths(events, "2026-12");
+    const { index, page } = resolveBookPosition(months, null, 0);
+    const sheets = entrySheets(months[index].days);
+    expect(sheets[page].event.id).toBe(3);
+    expect(spreadSheets(sheetPage(page, true)).right).toBe(page);
+    expect(adjacentBookPage(months, index, page, false, -1)?.sheetIndex).toBe(1);
+    expect(adjacentBookPage(months, index, page, false, 1)).toBeNull();
+  });
+
+  it("skips an empty current month by default but honors an explicit month and manual page", () => {
+    const months = buildBookMonths(events, "2027-01");
+    expect(resolveBookPosition(months, null, 0)).toEqual({ index: 1, page: 2 });
+    expect(resolveBookPosition(months, "2025-01", 0)).toEqual({ index: 1, page: 2 });
+    expect(resolveBookPosition(months, "2027-01", 0)).toEqual({ index: 2, page: 0 });
+    expect(resolveBookPosition(months, "2026-12", 0)).toEqual({ index: 1, page: 0 });
+    expect(resolveBookPosition(months, "2026-12", 1)).toEqual({ index: 1, page: 1 });
+  });
+
+  it("keeps the latest entry visible on the left of an incomplete spread", () => {
+    const months = buildBookMonths(events.slice(1), "2026-12");
+    const { page } = resolveBookPosition(months, null, 0);
+    expect(page).toBe(1);
+    expect(spreadSheets(sheetPage(page, true)).left).toBe(page);
   });
 });
 

@@ -1,6 +1,6 @@
 "use client";
 
-// 首页手账按时间从早到晚翻阅，一页一件小事，记住上次月份，支持 ?month=YYYY-MM。
+// 首页手账默认打开最新记录，支持 ?month=YYYY-MM 直达，翻阅仍按从早到晚一页一件小事。
 // 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
 // 手机横拖预览与滚轮、方向键、按钮共用相邻页。顺翻揭起右页，回翻反向落页，减弱动效时只淡入淡出。
 
@@ -27,6 +27,7 @@ import {
   neighborIndex,
   createWheelTurn,
   entrySheets,
+  resolveBookPosition,
   wheelDistance,
   sheetPage,
   spreadCount,
@@ -38,9 +39,7 @@ import { MOTION_EASE, MOTION_TRANSITIONS } from "@/lib/motion";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { EventSummary, MeetingSessionOut } from "@/lib/types";
 
-const SESSION_MONTH_KEY = "love-book:book-month";
 const SWIPE_HINT_KEY = "love-book:book-swipe-hint-seen";
-const MONTH_PARAM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const FLIP_SINGLE = 0.56;
 const FLIP_HALF = 0.32;
 const FLIP_LIFT: [number, number, number, number] = [0.45, 0.05, 0.75, 0.35];
@@ -50,19 +49,6 @@ const WEEKDAY_HEADERS = ["一", "二", "三", "四", "五", "六", "日"];
 
 type Direction = 1 | -1;
 type LeafSide = "single" | "left" | "right";
-
-function readInitialMonth(fallback: string): string {
-  if (typeof window === "undefined") return fallback;
-  const fromUrl = new URLSearchParams(window.location.search).get("month");
-  if (fromUrl && MONTH_PARAM_RE.test(fromUrl)) return fromUrl;
-  try {
-    const stored = window.sessionStorage.getItem(SESSION_MONTH_KEY);
-    if (stored && MONTH_PARAM_RE.test(stored)) return stored;
-  } catch {
-    // sessionStorage 不可用时直接用本月
-  }
-  return fallback;
-}
 
 export interface JournalBookState {
   months: BookMonth[];
@@ -84,22 +70,14 @@ export interface JournalBookState {
 export function useJournalBook(events: EventSummary[] | null): JournalBookState {
   const currentMonth = useMemo(() => shanghaiMonthKey(), []);
   const months = useMemo(() => buildBookMonths(events ?? [], currentMonth), [events, currentMonth]);
-  const [activeKey, setActiveKey] = useState(() => readInitialMonth(currentMonth));
-  const [page, setPage] = useState(0);
+  const [activeKey, setActiveKey] = useState(() =>
+    typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("month"),
+  );
+  const [selectedPage, setPage] = useState(0);
   const [direction, setDirection] = useState<Direction>(1);
   const lastFlipAt = useRef(0);
-  const found = months.findIndex((item) => item.key === activeKey);
-  const index = found >= 0 ? found : months.length - 1;
+  const { index, page } = resolveBookPosition(months, activeKey, selectedPage);
   const month = months[index];
-
-  useEffect(() => {
-    if (events === null) return;
-    try {
-      window.sessionStorage.setItem(SESSION_MONTH_KEY, month.key);
-    } catch {
-      // 记不住上次的月份也不影响翻看
-    }
-  }, [events, month.key]);
 
   const coolingDown = useCallback(() => {
     const now = Date.now();
@@ -143,8 +121,9 @@ export function useJournalBook(events: EventSummary[] | null): JournalBookState 
     if (target === current) return;
     lastFlipAt.current = Date.now();
     setDirection(target > current ? 1 : -1);
+    setActiveKey(key => months.some(item => item.key === key) ? key : month.key);
     setPage(target);
-  }, []);
+  }, [month.key, months]);
 
   const counts = useMemo(() => new Map(months.map((item) => [item.key, item.stats.entries])), [months]);
 
@@ -433,7 +412,7 @@ export function JournalBook({
 
   const sheets = useMemo(() => entrySheets(month.days), [month.days]);
   const lastSheet = Math.max(0, sheets.length - 1);
-  const current = Math.min(book.page, lastSheet);
+  const current = book.page;
   const page = sheetPage(current, spread);
   const pageCount = spread ? spreadCount(sheets.length) : lastSheet + 1;
   const prev = adjacentBookPage(months, index, page, spread, -1);

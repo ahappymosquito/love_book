@@ -4,6 +4,21 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-28
+
+### Changed
+
+- 打开手账直接看到最新一条记录。本月还没写时，打开最近有记录的月份。指定月份的链接仍从该月首页打开。
+
+### Fixed
+
+- 月份、日期和同一天的小事统一从早到晚排列。跨月时预览和落页一致，反向翻页沿原路返回。
+- 手机翻页时保留下层纸页，桌面对开在书脊处衔接正反两面。
+
+### Operations
+
+- 无数据库结构、媒体存储或生产配置变更。
+
 ## [0.19.0] - 2026-12-27
 
 ### Fixed
