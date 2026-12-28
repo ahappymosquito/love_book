@@ -1,4 +1,4 @@
-"""验证手账详情回页、排版、月历、滚轮、卷页轮廓与纸背绘制、跨月翻页，以及双人档案选角和动效。"""
+"""验证手账翻页、排版、详情回页、月历与滚轮，以及双人档案的果园背景、选角和动效。"""
 
 import json
 from urllib.parse import urlsplit
@@ -356,6 +356,17 @@ def check(page):
 def check_profiles(page):
     page.goto(BASE + "/us", wait_until="domcontentloaded", timeout=10000)
     page.locator("#companion-name").filter(has_text="甲").wait_for()
+    orchard = page.locator('img[src*="/orchard."]')
+    orchard.evaluate("img => img.decode()")
+    assert orchard.evaluate("""img => {
+        const scene = document.querySelector('[role=radiogroup]').getBoundingClientRect();
+        const box = img.getBoundingClientRect();
+        const profile = document.querySelector('#companion-profile').getBoundingClientRect();
+        return img.naturalWidth > 0 && img.currentSrc.endsWith('.webp')
+            && getComputedStyle(img).objectFit === 'cover'
+            && box.left <= scene.left && box.right >= scene.right && box.bottom >= scene.bottom - 1
+            && (innerWidth >= 900 ? box.right >= profile.right : Math.abs(box.bottom - profile.top) < 1);
+    }""")
     page.wait_for_function("Array.from(document.querySelectorAll('[data-pet] img')).every(i => i.complete && i.naturalWidth)")
     edit = page.get_by_role("button", name="编辑资料", exact=True)
     group = page.get_by_role("radiogroup")

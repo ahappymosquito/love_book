@@ -1,6 +1,6 @@
 "use client";
 
-// 2D companion selection, shared cached portraits and the selected partner's editable profile.
+// 2D orchard companion selection, shared cached portraits and the selected partner's editable profile.
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { CakeSlice, Flower, Heart, Pencil, Smile, Sparkle, Utensils } from "lucide-react";
@@ -53,7 +53,7 @@ function PortraitPicker({ selected, select, days }: {
           controls.current[next]?.focus();
         }}>
         <span className={styles.figure} aria-hidden>
-          <span className={styles.platform} />
+          <span className={styles.ground} />
           <span className={styles.marker}><Heart fill="currentColor" /></span>
           <span className={styles.sprite}><Portrait pet={id} /></span>
           <Sparkle className={styles.spark} fill="currentColor" />

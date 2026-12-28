@@ -4,6 +4,18 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-29
+
+### Changed
+
+- 「我们」改为双人 2D 选角。点噜噜、撸妹或名字就能切换档案，也可以用方向键选择，手机上档案排在角色下方。
+- 保留两张角色原画，在柔光果园里用贴地投影衔接角色与草地。选中时有轻跃、呼吸、爱心和星光，开启减弱动效后保留静态提示。
+- 角色和头像复用缓存图片，果园背景使用独立的 WebP 图片。
+
+### Operations
+
+- 无数据库结构、媒体存储或生产配置变更。
+
 ## [0.22.0] - 2026-12-28
 
 ### Changed

@@ -1,4 +1,4 @@
-/* Shared 2D meadow, grounded character poses and solid profile sheet for /us. */
+/* Felt orchard, soft contact shadows and solid profile sheet for /us. */
 .layout {
   --stage: clamp(21rem, 94vw, 31rem);
   position: relative;
@@ -9,35 +9,18 @@
 }
 
 .meadow {
-  --cream: oklch(.99 .018 82);
-  --gold: oklch(.83 .14 80);
-  --pink: oklch(.78 .12 12);
-  --ridge: oklch(.9 .046 140);
-  --hill: oklch(.83 .077 143);
-  --leaf: oklch(.72 .085 151);
-  --lawn: oklch(.91 .078 123);
   position: absolute;
   z-index: -1;
-  top: 0;
-  left: 0;
-  width: 160%;
+  inset: 0 0 auto;
   height: var(--stage);
   overflow: hidden;
-  background: linear-gradient(oklch(.9 .053 223), oklch(.976 .031 85) 50%, var(--lawn) 76%);
+  background: linear-gradient(oklch(.94 .028 82), oklch(.85 .072 113));
   pointer-events: none;
 }
 
-.meadow > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.clouds { opacity: .85; }
-.sun {
-  position: absolute;
-  width: 9%;
-  top: 11%;
-  left: 6%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: oklch(.96 .1 91);
-  box-shadow: 0 0 0 9px oklch(.99 .068 90 / .32), 0 0 0 21px oklch(.99 .068 90 / .22);
+.meadow img {
+  object-fit: cover;
+  object-position: 12% 57%;
 }
 
 .meadow i {
@@ -45,7 +28,7 @@
   width: .8rem;
   height: .5rem;
   border-radius: 95% 10% 90% 15%;
-  background: var(--pink);
+  background: oklch(var(--lb-washi-rose));
   opacity: .82;
   left: 5%;
   top: 44%;
@@ -143,37 +126,18 @@
 .spark { top: 24%; left: 4%; color: oklch(.99 .085 95); }
 .spark:last-child { top: 46%; left: 88%; width: 7%; }
 
-/* The ellipse is anchored to the image box, so its center always meets the feet. */
-.platform {
+/* Keep the contact shadow on the grass while the selected sprite jumps. */
+.ground {
   position: absolute;
-  width: 92%;
-  left: 4%;
-  top: 96%;
-  pointer-events: none;
-}
-
-.platform::before, .platform::after {
-  content: "";
-  position: absolute;
-  width: 100%;
+  width: 84%;
+  left: 10%;
+  top: 95%;
   aspect-ratio: 5 / 1;
-  top: 0;
-  left: 0;
-  border-radius: 50%;
   transform: translateY(-50%);
-  background: oklch(var(--lb-surface) / .58);
-  box-shadow: 0 5px 0 oklch(var(--lb-scene-shadow) / .13);
-}
-
-.platform::after {
-  background: radial-gradient(ellipse, oklch(var(--lb-scene-shadow) / .27), transparent 61%);
-  box-shadow: none;
-}
-
-.choice[aria-checked="true"] .platform::before {
-  background: oklch(.97 .042 82);
-  border: 3px solid oklch(var(--lb-scene-cheek));
-  box-shadow: 0 5px 0 oklch(var(--lb-scene-cover) / .72), 0 0 0 6px oklch(1 0 0 / .64);
+  background:
+    radial-gradient(ellipse at 47% 48%, oklch(var(--lb-scene-shadow) / .38), transparent 49%),
+    radial-gradient(ellipse at 55% 55%, oklch(var(--lb-scene-shadow) / .24), transparent 70%);
+  pointer-events: none;
 }
 
 .name {
@@ -292,7 +256,7 @@
     grid-template-columns: minmax(0, 1fr) 39%;
     align-items: center;
   }
-  .meadow { width: 100%; }
+  .meadow img { object-position: center 57%; }
   .days { padding: .45rem 1.5rem; font-size: 1.25rem; }
   .days strong { font-size: 1.75rem; }
   .pair { margin-inline: 2%; }
@@ -364,15 +328,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .meadow {
-    --ridge: oklch(.5 .047 200);
-    --hill: oklch(.44 .052 166);
-    --leaf: oklch(.36 .06 155);
-    --lawn: oklch(.51 .06 137);
-    --cream: oklch(.88 .039 78);
-    background: linear-gradient(oklch(.34 .07 267), oklch(.65 .079 24) 52%, var(--lawn) 76%);
-  }
-  .clouds { opacity: .3; }
+  .meadow img { filter: brightness(.65) saturate(.8); }
   .choice[aria-checked="true"] .name, .profile > button { background: oklch(.49 .15 8); }
 }
 
@@ -381,14 +337,13 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .figure, .platform::before, .name { transition: transform .38s var(--lb-ease-out), background-color .22s; }
+  .figure, .name { transition: transform .38s var(--lb-ease-out), background-color .22s; }
   .choice[aria-checked="true"] .sprite { animation: greet .46s var(--lb-ease-out), breathe 3.7s .46s ease-in-out infinite; }
   .choice[aria-checked="true"] .marker { animation: hoverHeart 2.1s ease-in-out infinite; }
   .choice[aria-checked="true"] .spark { animation: twinkle .59s ease-out both; }
   .choice[aria-checked="true"] .spark:last-child { animation-delay: .11s; }
   .choice:active .name { transform: translateY(3px); }
   .identity, .sheet { animation: reveal .26s var(--lb-ease-out); }
-  .clouds { animation: drift 21s ease-in-out infinite alternate; }
   .meadow i { animation-name: petal; animation-duration: 7s; animation-iteration-count: infinite; animation-timing-function: ease-in-out; }
 }
 
@@ -405,5 +360,4 @@
   100% { opacity: 0; transform: translateY(-2rem) rotate(50deg); }
 }
 @keyframes reveal { from { opacity: .4; transform: translateX(.8rem); } }
-@keyframes drift { to { transform: translateX(3%); } }
 @keyframes petal { 50% { transform: translate(1.3rem, 2.2rem) rotate(115deg); opacity: .45; } }
