@@ -1,4 +1,4 @@
-"""验证手账详情回页、排版、月历、滚轮、卷页轮廓与纸背绘制、跨月翻页，以及双人档案选图。"""
+"""验证手账详情回页、排版、月历、滚轮、卷页轮廓与纸背绘制、跨月翻页，以及双人档案选角和动效。"""
 
 import json
 from urllib.parse import urlsplit
@@ -349,15 +349,34 @@ def check(page):
         assert "第 6 / 6 页" in pager.inner_text()
     print(viewport, len(expected), "turn positions OK", flush=True)
     if width in (407, 430, 1440):
-        page.goto(BASE + "/us", wait_until="domcontentloaded", timeout=10000)
-        for pet, asset, name in [("lulu", "lulu-front.png", "甲"), ("lumei", "huapet-pair.png", "乙")]:
-            button = page.locator(f'[data-pet="{pet}"]')
-            button.click()
-            page.locator("#companion-name").filter(has_text=name).wait_for()
-            portrait = button.locator(f'img[src="/pets/{asset}"]')
-            assert portrait.evaluate("el => el.complete && el.naturalWidth > 0")
-            assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-        print(viewport, "portraits and profile switching OK", flush=True)
+        page.set_viewport_size(viewport)
+        check_profiles(page)
+
+
+def check_profiles(page):
+    page.goto(BASE + "/us", wait_until="domcontentloaded", timeout=10000)
+    page.locator("#companion-name").filter(has_text="甲").wait_for()
+    page.wait_for_function("Array.from(document.querySelectorAll('[data-pet] img')).every(i => i.complete && i.naturalWidth)")
+    edit = page.get_by_role("button", name="编辑资料", exact=True)
+    group = page.get_by_role("radiogroup")
+    assert group.evaluate("el => !el.getAnimations({subtree:true}).length")
+    for pet, asset, name in [("lulu", "lulu-front.", "甲"), ("lumei", "huapet-pair.", "乙")]:
+        button = page.locator(f'[data-pet="{pet}"]')
+        button.click()
+        page.locator("#companion-name").filter(has_text=name).wait_for()
+        assert button.get_attribute("aria-checked") == "true"
+        assert edit.is_visible() == (pet == "lulu")
+        source = button.locator("img").evaluate("img => img.currentSrc")
+        assert asset in source and "/_next/image?" in source
+        assert page.locator("#companion-profile img:visible").evaluate("img => img.currentSrc") == source
+        assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.emulate_media(reduced_motion="no-preference")
+    page.locator('[data-pet="lumei"]').press("ArrowLeft")
+    page.locator('#companion-name').filter(has_text="甲").wait_for()
+    assert page.locator('[data-pet="lulu"]:focus[aria-checked=true]').count() == 1
+    assert group.evaluate("el => el.getAnimations({subtree:true}).some(a => a.effect.getTiming().iterations === Infinity)")
+    page.emulate_media(reduced_motion="reduce")
+    print(page.viewport_size, "optimized portraits, role selection and reduced motion OK", flush=True)
 
 
 if __name__ == "__main__":
