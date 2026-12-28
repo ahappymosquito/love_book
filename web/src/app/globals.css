@@ -1,5 +1,5 @@
 /* Love Book 全局视觉：OKLCH token、实体内容层、花田拾光 HUD、首页备案条、温暖主题、视口守卫和无障碍回退；文件末尾独立的「手账时间线与送礼/拆礼物」区块提供纸张页、日记卡、和纸胶带、贴纸、拍立得、礼盒包装纸与拆礼物动效（均有减弱动效回退）。
-   字体使用本地可变字体和系统回退。手机手账抑制纵向回弹，纸页绕固定书脊跟手翻动。每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
+   字体使用本地可变字体和系统回退。手账将可交互的纸面与卷页光影叠放，手机抑制纵向回弹。每张书页只展示一件小事，按实际页高分配正文、照片和状态栏；主屏应用横屏时页面与固定导航避让两侧安全区。 */
 
 @tailwind base;
 @tailwind components;
@@ -1389,12 +1389,13 @@
 /* ==========================================================================
    Scrapbook timeline & gifts（手账时间线与送礼/拆礼物）
    Only /timeline and /timeline/[id] use these classes. Paper pages and cards
-   are opaque content layers (no backdrop-filter); motion animates transform
-   and opacity only, and every keyframe has a prefers-reduced-motion fallback.
+   are opaque content layers (no backdrop-filter). Page curls use a clipped
+   sheet and a canvas overlay, with a cross-fade for reduced motion.
    ========================================================================== */
 :root {
   --lb-paper: 0.988 0.012 70;
   --lb-paper-edge: 0.9 0.03 55;
+  --lb-paper-shadow: 0.26 0.029 48;
   --lb-paper-rule: 0.86 0.035 30;
   --lb-paper-margin: 0.78 0.08 15;
   --lb-washi-rose: 0.84 0.07 12;
@@ -1574,27 +1575,21 @@
   perspective-origin: 50% 18rem;
 }
 
-.journal-book-column-single {
-  perspective: 1500px;
-  perspective-origin: left center;
+.journal-turn {
+  position: relative;
+  min-width: 0;
 }
 
-/* 拖动期间两页叠放，仅翻动的一页覆盖 Motion 的内联静止姿态，落页即交还控制。 */
-.journal-book-column-single[data-fold] > .journal-leaf {
-  transform: none !important;
-  z-index: 1 !important;
-}
+.journal-book-column[data-fold] > .journal-turn { z-index: 1 !important; }
+.journal-book-column[data-fold] > .journal-turn[data-moving] { z-index: 3 !important; }
 
-.journal-book-column-single[data-fold="1"] > .journal-leaf:not([aria-hidden]),
-.journal-book-column-single[data-fold="-1"] > .journal-leaf[aria-hidden="true"] {
-  transform: rotateY(var(--lb-book-fold-angle)) !important;
-  z-index: 3 !important;
-  box-shadow: 7px 0 20px -6px oklch(var(--lb-ink) / .28);
-}
-
-.journal-book-column-single[data-fold="1"] > .journal-leaf:not([aria-hidden]) > .journal-leaf-shade,
-.journal-book-column-single[data-fold="-1"] > .journal-leaf[aria-hidden="true"] > .journal-leaf-shade {
-  opacity: var(--lb-book-fold-shade) !important;
+.journal-curl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: oklch(var(--lb-paper-shadow));
+  pointer-events: none;
 }
 
 .journal-book-column > * {
@@ -1667,20 +1662,6 @@
   box-shadow:
     inset 26px 0 30px -26px oklch(var(--lb-ink) / 0.2),
     0 22px 40px -32px oklch(var(--lb-ink) / 0.55);
-}
-
-.journal-leaf-shade {
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: 0;
-  background: linear-gradient(to left, oklch(var(--lb-ink) / 0.55), oklch(var(--lb-ink) / 0.14) 55%, oklch(var(--lb-ink) / 0.03));
-}
-
-.journal-leaf-shade-left {
-  background: linear-gradient(to right, oklch(var(--lb-ink) / 0.55), oklch(var(--lb-ink) / 0.14) 55%, oklch(var(--lb-ink) / 0.03));
 }
 
 .journal-leaf-body {

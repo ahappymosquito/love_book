@@ -1,4 +1,4 @@
-"""验证手账详情回页、逐页排版、月历跳转、滚轮、手机绕书脊翻折与跨月翻页，以及双人档案选图。"""
+"""验证手账详情回页、排版、月历、滚轮、卷页轮廓与纸背绘制、跨月翻页，以及双人档案选图。"""
 
 import json
 from urllib.parse import urlsplit
@@ -153,7 +153,9 @@ def check_touch_track(page):
         })
         page.wait_for_timeout(70 if x is not None else 500)
 
-    def drag(distance, expected_neighbor):
+    def drag(distance, expected_neighbor, grip=.55):
+        nonlocal y
+        y = round(origin["y"] + origin["height"] * grip)
         start = 310 if distance < 0 else 76
         touch("Start", start)
         touch("Move", start + distance // 2)
@@ -164,19 +166,27 @@ def check_touch_track(page):
         assert abs(flat.bounding_box()["x"] - origin["x"]) < 2
         assert abs(flat.bounding_box()["width"] - origin["width"]) < 2
         assert abs(turning.bounding_box()["x"] - origin["x"]) < 2
-        assert turning.evaluate("""el => {
-            const style = getComputedStyle(el);
-            const matrix = new DOMMatrix(style.transform);
-            return !matrix.is2D && Math.abs(matrix.m13) > 0.01 && Math.abs(matrix.m41) < 1 &&
-                   style.transformOrigin.startsWith('0px') && Number(style.zIndex) > 1;
+        assert flat.evaluate("el => getComputedStyle(el).clipPath === 'none'")
+        edge = turning.evaluate("""el => {
+            const canvas = el.parentElement.querySelector('canvas');
+            if (canvas.hidden || !canvas.width || !canvas.height) throw Error('Missing curl');
+            const pixels = canvas.getContext('2d').getImageData(0, canvas.height / 2, canvas.width, 1).data;
+            const alpha = pixels.filter((_, i) => i % 4 === 3);
+            if (!alpha.some(a => a > 0) || !alpha.some(a => a === 0)) throw Error('Missing paper or shadow');
+            const clip = getComputedStyle(el).clipPath;
+            if (!clip.startsWith('polygon(')) throw Error(clip);
+            return clip.slice(8, -1).split(',').slice(1, -1).map(s => parseFloat(s));
         }""")
+        assert len(edge) > 5 and (edge[0] + edge[-1]) / 2 - edge[len(edge) // 2] > .5, edge
         assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+        return edge
 
     def settled(event_id):
         state = inspect_sheet(page)
         assert state["entries"] == [event_id] and state["overflow"] == [0, 0], state
         assert abs(leaf.bounding_box()["x"] - origin["x"]) < 1
         assert page.evaluate("window.scrollY") == 0
+        assert page.locator(".journal-curl:visible").count() == 0
 
     try:
         touch("Start", 200)
@@ -187,7 +197,11 @@ def check_touch_track(page):
         drag(-18, 2)
         touch("End")
         settled(1)
-        drag(-130, 2)
+        upper = drag(-130, 2, .15)
+        touch("Cancel")
+        settled(1)
+        lower = drag(-130, 2, .85)
+        assert upper[0] < upper[-1] and lower[0] > lower[-1]
         touch("Cancel")
         settled(1)
         drag(-160, 2)
@@ -207,7 +221,14 @@ def check_touch_track(page):
         drag(-140, 1)
         touch("End")
         settled(1)
-        print(page.viewport_size, "touch tracking, cancel, rebound and month boundaries OK", flush=True)
+        # The swipe cooldown starts when the page settles.
+        page.wait_for_timeout(280)
+        for key, event_id in [("ArrowRight", 2), ("ArrowLeft", 1)]:
+            page.keyboard.press(key)
+            page.locator(".journal-curl:visible").first.wait_for(timeout=1000)
+            page.wait_for_timeout(650)
+            settled(event_id)
+        print(page.viewport_size, "curved edges, paper back, cancel, rebound and month boundaries OK", flush=True)
     finally:
         session.detach()
         page.emulate_media(reduced_motion="reduce")

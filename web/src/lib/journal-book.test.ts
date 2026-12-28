@@ -1,5 +1,6 @@
-// 验证手账默认定位、详情回页、按时间逐页排列、跨月往返、触屏翻折角度和桌面滚轮惯性。
+// 验证手账定位、详情回页、跨月往返、卷页曲面和桌面滚轮惯性。
 import { describe, expect, it } from "vitest";
+import { curlPhase, curlProfile, curlSection } from "./paper-curl";
 import {
   adjacentBookPage,
   buildBookMonths,
@@ -9,7 +10,6 @@ import {
   neighborIndex,
   createWheelTurn,
   entrySheets,
-  pageFold,
   resolveBookPosition,
   wheelDistance,
   sheetPage,
@@ -133,15 +133,41 @@ describe("resolveBookPosition", () => {
   });
 });
 
-describe("pageFold", () => {
-  it("turns the sheet from flat to upright with the reverse path on return", () => {
-    expect(pageFold(1, 0).degrees).toBeCloseTo(0);
-    expect(pageFold(1, 0.5).degrees).toBeCloseTo(-60);
-    expect(pageFold(1, 1).degrees).toBeCloseTo(-90);
-    for (const p of [0, 0.25, 0.5, 0.75, 1]) {
-      expect(pageFold(-1, 1 - p)).toEqual(pageFold(1, p));
+describe("paper curl", () => {
+  it("conserves sheet length through the flat section, curved arc and free end", () => {
+    for (const grip of [0, 0.4, 1]) {
+      for (const y of [0, 0.5, 1]) {
+        let previous = 1;
+        for (let i = 0; i <= 100; i++) {
+          const { flat, radius, angle, tail, ridge, height } = curlSection(i / 100, grip, y);
+          expect(flat + radius * angle + tail).toBeCloseTo(1);
+          expect(height).toBeGreaterThanOrEqual(0);
+          expect(ridge).toBeLessThanOrEqual(previous + 1e-8);
+          previous = ridge;
+        }
+        expect(previous).toBeCloseTo(0);
+      }
     }
-    expect(pageFold(1, 0.85).shade).toBeGreaterThan(pageFold(1, 0.15).shade);
+  });
+
+  it("bends near the finger, shows the paper back and reverses the tilt at the opposite corner", () => {
+    const rows = curlProfile(0.46, 0.1, 380, 640);
+    const mirrored = curlProfile(0.46, 0.9, 380, 640).reverse();
+    expect(rows[0].ridge).toBeLessThan(rows[20].ridge);
+    expect(rows[10].ridge).toBeLessThan((rows[0].ridge + rows[20].ridge) / 2);
+    rows.forEach((row, i) => {
+      expect(row.tip).toBeLessThan(row.ridge);
+      expect(row.ridge).toBeCloseTo(mirrored[i].ridge);
+      expect(row.tipY + mirrored[i].tipY).toBeCloseTo(640);
+    });
+  });
+
+  it("retraces the same curl and hands the sheet over at the spine", () => {
+    expect(curlPhase("single", true, 0.7)).toBeCloseTo(curlPhase("single", false, 0.3));
+    expect(curlPhase("right", false, 0.25)).toBe(0.5);
+    expect(curlPhase("left", true, 0.25)).toBe(1);
+    expect(curlPhase("right", false, 0.75)).toBe(1);
+    expect(curlPhase("left", true, 0.75)).toBe(0.5);
   });
 });
 

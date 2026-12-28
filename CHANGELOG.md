@@ -4,6 +4,17 @@ Love Book follows Semantic Versioning. Git tags are the source of truth for rele
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-28
+
+### Changed
+
+- 手账纸页随手指卷起。拖动上角和下角时，纸边弯曲、纸背和投影跟着触点变化。松手翻完，短拖或取消则回落。
+- 手机单页、桌面对开、键盘和按钮共用卷页效果，减弱动效时保留淡入淡出。
+
+### Operations
+
+- 无数据库结构、媒体存储或生产配置变更。
+
 ## [0.21.0] - 2026-12-28
 
 ### Fixed

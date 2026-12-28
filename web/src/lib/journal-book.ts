@@ -1,5 +1,5 @@
 // 首页手账按北京时间从早到晚排列，默认打开最新记录，详情返回时按记录或原页定位。
-// 每件小事独占一页，首个对开左页是月历；处理跨月定位与触屏绕装订边翻页。
+// 每件小事独占一页，首个对开左页是月历；处理跨月定位、手势和滚轮方向。
 // 另外提供周一开头的月历格、选月网格的可选范围、相邻页查找和整月起止日期（给 /journal 导出用）。
 
 import { shanghaiDateKey, shanghaiMonthKey } from "./dates";
@@ -197,14 +197,6 @@ export function resolveBookPosition(months: BookMonth[], monthKey: string | null
     if (count) return { index, page: count - 1 };
   }
   return { index: 0, page: 0 };
-}
-
-/** 书脊位置不动。顺翻揭起当前页，回翻让上一页从竖直落回，两者经过同一组角度。 */
-export function pageFold(direction: 1 | -1, progress: number) {
-  const fraction = Math.max(0, Math.min(1, progress));
-  const exposed = direction === 1 ? fraction : 1 - fraction;
-  const angle = Math.acos(1 - exposed);
-  return { degrees: -angle * 180 / Math.PI, shade: 0.48 * Math.sin(angle) };
 }
 
 /** page 是当前单页或对开下标。顺翻接下月首页，回翻接上月末页。 */

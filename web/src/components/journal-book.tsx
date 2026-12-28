@@ -2,13 +2,13 @@
 
 // 手账默认打开最新记录，详情返回时恢复原页，支持 ?month=YYYY-MM 直达。
 // 手机优先给首条正文和照片留足空间，放不下时将月历收进日期栏。桌面第一个对开保留月份概览。
-// 手机触屏绕书脊跟手翻页，松手后从当前角度落页或复原。滚轮、方向键、按钮共用相邻页，减弱动效时只淡入淡出。
+// 手指拖动控制卷页进度与受力点。单页与对开、滚轮和按钮共用纸背曲面，减弱动效时只淡入淡出。
 
 import Link from "next/link";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
-import type { PanInfo, Variants } from "framer-motion";
+import type { MotionValue, PanInfo, Variants } from "framer-motion";
 import { BookOpen, CalendarDays, CalendarHeart, ChevronDown, ChevronLeft, ChevronRight, Plus, Undo2 } from "lucide-react";
 import { MonthPickerGrid } from "@/components/month-picker";
 import { PolaroidFrame } from "@/components/scrapbook-decor";
@@ -29,7 +29,6 @@ import {
   neighborIndex,
   createWheelTurn,
   entrySheets,
-  pageFold,
   resolveBookPosition,
   wheelDistance,
   sheetPage,
@@ -38,7 +37,9 @@ import {
   swipeDirection,
 } from "@/lib/journal-book";
 import type { BookMonth, BookPosition, BookSheet } from "@/lib/journal-book";
-import { MOTION_EASE, MOTION_TRANSITIONS } from "@/lib/motion";
+import { MOTION_TRANSITIONS } from "@/lib/motion";
+import { createCurlPainter } from "@/lib/draw-paper-curl";
+import { curlPhase } from "@/lib/paper-curl";
 import { useMediaQuery } from "@/lib/use-media-query";
 import type { EventSummary, MeetingSessionOut } from "@/lib/types";
 
@@ -288,87 +289,91 @@ function leafVariants(side: LeafSide, reduced: boolean): Variants {
       exit: { opacity: 0, zIndex: 1, transition: { ...MOTION_TRANSITIONS.fast, zIndex: ZINDEX_NOW } },
     };
   }
-  // 单页相当于右页。纸面立到书脊时交给另一面，底下的页保持平放。
-  const single = side === "single";
-  const turnsAway = side === "left" ? -1 : 1;
-  const edge = side === "left" ? 90 : -90;
-  const duration = single ? FLIP_SINGLE : FLIP_HALF;
-  const delay = single ? 0 : FLIP_HALF;
+  const outgoing = side === "left" ? -1 : 1;
+  const duration = side === "single" ? FLIP_SINGLE : FLIP_HALF;
+  const delay = side === "single" ? 0 : FLIP_HALF;
   return {
-    enter: (dir: Direction) => (dir === turnsAway ? { rotateY: 0, opacity: 1, zIndex: 1 } : { rotateY: edge, opacity: 1, zIndex: 3 }),
+    enter: (dir: Direction) => dir === outgoing
+      ? { "--lb-curl": 0, zIndex: 1 }
+      : { "--lb-curl": 1, zIndex: 3 },
     center: (dir: Direction) => ({
-      rotateY: 0,
-      opacity: 1,
-      zIndex: 2,
-      transition:
-        dir === turnsAway
-          ? { duration: 0 }
-          : { rotateY: { delay, duration, ease: FLIP_LAND }, opacity: { duration: 0 }, zIndex: ZINDEX_NOW },
+      "--lb-curl": 0, zIndex: 2,
+      transition: dir === outgoing ? { duration: 0 } : { duration, delay, ease: FLIP_LAND, zIndex: ZINDEX_NOW },
     }),
-    exit: (dir: Direction) =>
-      dir === turnsAway
-        ? { rotateY: edge, zIndex: 3, transition: { rotateY: { duration, ease: FLIP_LIFT }, zIndex: ZINDEX_NOW } }
-        : { opacity: 0, zIndex: 1, transition: { opacity: { delay: delay + duration, duration: 0.01 }, zIndex: ZINDEX_NOW } },
+    exit: (dir: Direction) => dir === outgoing
+      ? { "--lb-curl": 1, zIndex: 3, transition: { duration, ease: FLIP_LIFT, zIndex: ZINDEX_NOW } }
+      : { "--lb-curl": 0, opacity: 0, zIndex: 1, transition: { opacity: { delay: delay + duration, duration: 0.01 }, zIndex: ZINDEX_NOW } },
   };
 }
 
-function shadeVariants(side: LeafSide, reduced: boolean): Variants {
-  if (reduced) return { enter: { opacity: 0 }, center: { opacity: 0 }, exit: { opacity: 0 } };
-  if (side === "single") {
-    return {
-      enter: (dir: Direction) => ({ opacity: dir > 0 ? 0.18 : 0.42 }),
-      center: { opacity: 0, transition: { duration: FLIP_SINGLE, ease: MOTION_EASE } },
-      exit: (dir: Direction) => ({ opacity: dir > 0 ? 0.45 : 0.22, transition: { duration: FLIP_SINGLE, ease: MOTION_EASE } }),
-    };
-  }
-  const turnsAway = side === "right" ? 1 : -1;
-  return {
-    enter: (dir: Direction) => ({ opacity: dir === turnsAway ? 0 : 0.42 }),
-    center: (dir: Direction) => ({
-      opacity: 0,
-      transition: dir === turnsAway ? { duration: 0 } : { delay: FLIP_HALF, duration: FLIP_HALF, ease: MOTION_EASE },
-    }),
-    exit: (dir: Direction) =>
-      dir === turnsAway
-        ? { opacity: 0.42, transition: { duration: FLIP_HALF, ease: FLIP_LIFT } }
-        : { opacity: 0.16, transition: { delay: FLIP_HALF, duration: FLIP_HALF, ease: MOTION_EASE } },
-  };
-}
+type Drag = { progress: number; grip: number };
 
 function BookLeaf({
-  side,
-  direction,
-  pattern,
-  tracking = false,
-  offset = 0,
-  children,
+  side, direction, pattern, preview, offset = 0, drag, children,
 }: {
   side: LeafSide;
   direction: Direction;
   pattern: string;
-  tracking?: boolean;
+  preview: Direction | null;
   offset?: number;
+  drag: MotionValue<Drag>;
   children: ReactNode;
 }) {
   const reducedMotion = useReducedMotion() ?? false;
   const variants = useMemo(() => leafVariants(side, reducedMotion), [side, reducedMotion]);
-  const shade = useMemo(() => shadeVariants(side, reducedMotion), [side, reducedMotion]);
+  const front = useRef<HTMLElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const painter = useRef<ReturnType<typeof createCurlPainter> | null>(null);
+  const incoming = offset !== 0;
+  const moving = preview !== null && (preview === (side === "left" ? -1 : 1)) !== incoming;
+
+  const paint = useCallback((progress: number, grip: number) => {
+    if (!front.current || !canvas.current) return;
+    if (progress <= 0 || progress >= 1) {
+      front.current.style.clipPath = progress <= 0 ? "" : "inset(0 100% 0 0)";
+      canvas.current.hidden = true;
+      if (painter.current) {
+        canvas.current.width = 0;
+        painter.current = null;
+      }
+      return;
+    }
+    painter.current ??= createCurlPainter(canvas.current, front.current, side === "left");
+    painter.current(progress, grip);
+  }, [side]);
+
+  useLayoutEffect(() => {
+    if (!moving || reducedMotion) return;
+    const draw = ({ progress, grip }: Drag) => paint(curlPhase(side, incoming, progress), grip);
+    draw(drag.get());
+    const unsubscribe = drag.on("change", draw);
+    return () => {
+      unsubscribe();
+      paint(0, 0);
+    };
+  }, [drag, incoming, moving, paint, reducedMotion, side]);
 
   return (
-    <motion.article
+    <motion.div
+      className="journal-turn"
+      data-moving={moving || undefined}
       custom={direction}
       variants={variants}
-      initial={tracking ? false : "enter"}
+      initial={preview ? false : "enter"}
       animate="center"
-      exit={tracking ? undefined : "exit"}
-      inert={offset !== 0}
-      aria-hidden={offset !== 0 || undefined}
-      className={cn("journal-leaf", `journal-leaf-${side}`, `scrapbook-paper-${pattern}`)}
-      style={{ transformOrigin: side === "left" ? "right center" : "left center" }}
+      exit={preview ? undefined : "exit"}
+      onUpdate={latest => {
+        if (!preview && !reducedMotion && latest["--lb-curl"] !== undefined) {
+          paint(Number(latest["--lb-curl"]), 0.84);
+        }
+      }}
     >
-      {children}
-      <motion.span custom={direction} variants={shade} className={cn("journal-leaf-shade", `journal-leaf-shade-${side}`)} aria-hidden="true" />
-    </motion.article>
+      <article ref={front} inert={incoming} aria-hidden={incoming || undefined}
+        className={cn("journal-leaf", `journal-leaf-${side}`, `scrapbook-paper-${pattern}`)}>
+        {children}
+      </article>
+      <canvas ref={canvas} className="journal-curl" width={0} height={0} hidden aria-hidden="true" />
+    </motion.div>
   );
 }
 
@@ -411,17 +416,16 @@ export function JournalBook({
   const { month, direction, index, months } = book;
   const stageRef = useRef<HTMLDivElement | null>(null);
   const finePointer = useMediaQuery("(any-pointer: fine)");
-  const trackRef = useRef<HTMLDivElement>(null);
+  const drag = useMotionValue<Drag>({ progress: 0, grip: 0.5 });
   const settling = useRef<{ stop: () => void } | null>(null);
   const [preview, setPreview] = useState<Direction | null>(null);
   const shift = useMotionValue(0);
-  const panRef = useRef<{ width: number; direction: Direction | null; progress: number } | null>(null);
+  const panRef = useRef<{ bounds: DOMRect; direction: Direction | null } | null>(null);
   const suppressClickRef = useRef(false);
   const wheelTurn = useMemo(createWheelTurn, []);
   const [showHint, dismissHint] = useSwipeHint();
   const [flashKey, setFlashKey] = useState<{ dateKey: string; at: number } | null>(null);
   const today = shanghaiDateKey();
-  const pattern = paperPatternFor(month.key);
 
   const sheets = useMemo(() => entrySheets(month.days), [month.days]);
   const lastSheet = Math.max(0, sheets.length - 1);
@@ -489,22 +493,15 @@ export function JournalBook({
     return resetFold;
   }, [leafKey, spread, reducedMotion, resetFold]);
 
-  function paintFold(dir: Direction, progress: number) {
-    const style = trackRef.current?.style;
-    if (!style) return;
-    const { degrees, shade } = pageFold(dir, progress);
-    style.setProperty("--lb-book-fold-angle", `${degrees}deg`);
-    style.setProperty("--lb-book-fold-shade", String(shade));
-  }
-
   function handlePanStart(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     if (settling.current || !("pointerType" in event) || event.pointerType !== "touch") return;
     if (Math.abs(info.offset.x) <= Math.abs(info.offset.y)) return;
     shift.stop();
-    panRef.current = { width: trackRef.current?.offsetWidth || 360, direction: null, progress: 0 };
+    const bounds = stageRef.current?.querySelector(".journal-book-lift")?.getBoundingClientRect();
+    if (bounds?.width && bounds.height) panRef.current = { bounds, direction: null };
   }
 
-  function handlePan(_event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
+  function handlePan(event: PointerEvent | MouseEvent | TouchEvent, info: PanInfo) {
     const pan = panRef.current;
     if (!pan) return;
     const { x, y } = info.offset;
@@ -513,10 +510,10 @@ export function JournalBook({
     const distance = Math.abs(x) > Math.abs(y) ? x : 0;
     const canTurn = distance < 0 ? canTurnNext : canTurnPrev;
     shift.set(canTurn ? 0 : 40 * Math.tanh(distance / 180));
-    if (spread) return;
     pan.direction = canTurn && distance ? (distance < 0 ? 1 : -1) : null;
-    pan.progress = Math.min(1, Math.abs(distance) / pan.width);
-    if (pan.direction) paintFold(pan.direction, pan.progress);
+    const clientY = "clientY" in event ? event.clientY : info.point.y - window.scrollY;
+    const grip = Math.min(1, Math.max(0, (clientY - pan.bounds.top) / pan.bounds.height));
+    drag.set({ progress: Math.min(1, Math.abs(distance) / pan.bounds.width), grip });
     setPreview(pan.direction);
   }
 
@@ -526,18 +523,19 @@ export function JournalBook({
     if (!pan) return;
     const dir = event.type.endsWith("cancel") ? null : swipeDirection(info.offset.x, info.offset.y, info.velocity.x);
     if (shift.get()) void animate(shift, 0, { type: "spring", stiffness: 340, damping: 32 });
-    if (reducedMotion || spread) {
+    if (reducedMotion) {
       if (dir && turn(dir)) dismissHint();
       return;
     }
     const folding = pan.direction;
     if (!folding) return;
     const commit = dir === folding;
-    const remaining = commit ? 1 - pan.progress : pan.progress;
-    settling.current = animate(pan.progress, commit ? 1 : 0, {
+    const { progress, grip } = drag.get();
+    const remaining = commit ? 1 - progress : progress;
+    settling.current = animate(progress, commit ? 1 : 0, {
       duration: 0.14 + remaining * 0.28,
       ease: [0.22, 0.72, 0.28, 1],
-      onUpdate: progress => paintFold(folding, progress),
+      onUpdate: value => drag.set({ progress: value, grip }),
       onComplete: () => {
         settling.current = null;
         if (commit && turn(folding)) dismissHint();
@@ -575,25 +573,42 @@ export function JournalBook({
 
   const prevMonth = prev?.month;
   const nextMonth = next?.month;
-  const entriesProps = { month, onChanged, onCreate, isCurrent: month.key === book.currentMonth };
-  const pair = spreadSheets(page);
   const totalPages = lastSheet + (spread ? 2 : 1);
   const firstPage = spread ? page * 2 + 1 : page + 1;
   const pageLabel = spread && firstPage < totalPages ? `${firstPage}–${firstPage + 1}` : String(firstPage);
 
-  function singleLeaf(offset: Direction | 0) {
+  function renderLeaf(side: LeafSide, offset: Direction | 0) {
     const target = offset === 0 ? { month, sheetIndex: current } : offset < 0 ? prev : next;
     if (!target) return null;
-    const { month: targetMonth, sheetIndex: position } = target;
+    const { month: targetMonth, sheetIndex } = target;
     const targetSheets = targetMonth === month ? sheets : entrySheets(targetMonth.days);
+    const targetPage = sheetPage(sheetIndex, spread);
+    const position = side === "single" ? sheetIndex : spreadSheets(targetPage)[side];
+    const pageNumber = side === "single" ? sheetIndex + 1 : targetPage * 2 + (side === "left" ? 1 : 2);
     return (
-      <BookLeaf key={`${targetMonth.key}:${position}`} side="single" direction={direction}
-        pattern={paperPatternFor(targetMonth.key)} tracking={preview !== null} offset={offset}>
-        <SheetPage sheet={targetSheets[position]} sheetIndex={position} pageNumber={position + 1}
-          align="right" calendar={position === 0 ? { today, onPickDay: jumpToDay } : undefined}
-          month={targetMonth} isCurrent={targetMonth.key === book.currentMonth}
-          onChanged={onChanged} onCreate={onCreate} />
+      <BookLeaf key={`${targetMonth.key}:${targetPage}`} side={side} direction={direction}
+        pattern={position === null ? "dots" : paperPatternFor(targetMonth.key)} preview={preview} offset={offset} drag={drag}>
+        {position === null ? (
+          <OverviewPage month={targetMonth} today={today} meetingSessions={meetingSessions} pageNumber={1} onPickDay={jumpToDay} />
+        ) : (
+          <SheetPage sheet={targetSheets[position]} sheetIndex={position} pageNumber={pageNumber}
+            align={side === "left" ? "left" : "right"}
+            calendar={side === "single" && position === 0 ? { today, onPickDay: jumpToDay } : undefined}
+            month={targetMonth} isCurrent={targetMonth.key === book.currentMonth}
+            onChanged={onChanged} onCreate={onCreate} />
+        )}
       </BookLeaf>
+    );
+  }
+
+  function column(side: LeafSide) {
+    return (
+      <div className="journal-book-column" data-fold={preview ?? undefined}>
+        <AnimatePresence initial={false} custom={direction}>
+          {renderLeaf(side, 0)}
+          {preview && renderLeaf(side, preview)}
+        </AnimatePresence>
+      </div>
     );
   }
 
@@ -616,34 +631,11 @@ export function JournalBook({
         <motion.div className="journal-book-lift" style={{ x: shift }}>
           {spread ? (
             <div className="journal-book-spread">
-              <div className="journal-book-column">
-                <AnimatePresence initial={false} custom={direction}>
-                  <BookLeaf key={leafKey} side="left" direction={direction} pattern={page === 0 ? "dots" : pattern}>
-                    {pair.left === null ? (
-                      <OverviewPage month={month} today={today} meetingSessions={meetingSessions} pageNumber={1} onPickDay={jumpToDay} />
-                    ) : (
-                      <SheetPage sheet={sheets[pair.left]} sheetIndex={pair.left} pageNumber={page * 2 + 1} align="left" {...entriesProps} />
-                    )}
-                  </BookLeaf>
-                </AnimatePresence>
-              </div>
+              {column("left")}
               <div className="journal-book-spine" aria-hidden="true" />
-              <div className="journal-book-column">
-                <AnimatePresence initial={false} custom={direction}>
-                  <BookLeaf key={leafKey} side="right" direction={direction} pattern={pattern}>
-                    <SheetPage sheet={sheets[pair.right]} sheetIndex={pair.right} pageNumber={page * 2 + 2} align="right" {...entriesProps} />
-                  </BookLeaf>
-                </AnimatePresence>
-              </div>
+              {column("right")}
             </div>
-          ) : (
-            <div ref={trackRef} className="journal-book-column journal-book-column-single" data-fold={preview ?? undefined}>
-              <AnimatePresence initial={false} custom={direction}>
-                {singleLeaf(0)}
-                {preview && singleLeaf(preview)}
-              </AnimatePresence>
-            </div>
-          )}
+          ) : column("single")}
         </motion.div>
       </motion.div>
 
